@@ -125,6 +125,7 @@ fun WrappedScreen(
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
     val state by wrappedViewModel.uiState.collectAsStateWithLifecycle()
+    val availableYears by wrappedViewModel.availableYears.collectAsStateWithLifecycle()
 
     DisposableEffect(Unit) {
         hideNavBar()
@@ -152,6 +153,8 @@ fun WrappedScreen(
                 is WrappedUiState.Ready ->
                     WrappedReel(
                         wrapped = current.wrapped,
+                        availableYears = availableYears,
+                        onSelectYear = { wrappedViewModel.selectYear(it) },
                         sharedViewModel = sharedViewModel,
                         onClose = { navController.navigateUp() },
                     )
@@ -196,6 +199,8 @@ private fun WrappedTheme(
 @Composable
 private fun WrappedReel(
     wrapped: WrappedYear,
+    availableYears: List<Int>,
+    onSelectYear: (Int) -> Unit,
     sharedViewModel: SharedViewModel,
     onClose: () -> Unit,
 ) {
@@ -209,7 +214,7 @@ private fun WrappedReel(
     // Background playback of user's #1 Top Track with sound toggle
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
     var isSoundMuted by rememberSaveable { mutableStateOf(false) }
-    var hasStartedTopTrack by rememberSaveable { mutableStateOf(false) }
+    var hasStartedTopTrack by rememberSaveable(wrapped.year) { mutableStateOf(false) }
 
     LaunchedEffect(wrapped.year) {
         val topSong = wrapped.topTracks.firstOrNull()?.song
@@ -324,6 +329,8 @@ private fun WrappedReel(
 
         WrappedHeader(
             year = wrapped.year,
+            availableYears = availableYears,
+            onSelectYear = onSelectYear,
             cardCount = cards.size,
             currentCard = page,
             progress = { progress },
@@ -388,6 +395,8 @@ private fun WrappedCardSlot(
 @Composable
 private fun WrappedHeader(
     year: Int,
+    availableYears: List<Int>,
+    onSelectYear: (Int) -> Unit,
     cardCount: Int,
     currentCard: Int,
     progress: () -> Float,
@@ -435,10 +444,31 @@ private fun WrappedHeader(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(CLOSE_BUTTON_SIZE),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WrappedEyebrow(
-                text = stringResource(Res.string.wrapped_year, year.toString()),
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WrappedEyebrow(
+                    text = stringResource(Res.string.wrapped_year, year.toString()),
+                )
+                if (availableYears.size > 1) {
+                    val nextYear = availableYears[(availableYears.indexOf(year) + 1) % availableYears.size]
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .liquidGlass(backdrop, RoundedCornerShape(50))
+                            .clickable { onSelectYear(nextYear) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Switch • $nextYear",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
             LiquidGlassIconButton(
                 backdrop = backdrop,
                 imageVector = if (isSoundMuted) SimpIcons.VolumeOff else SimpIcons.VolumeUp,

@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    allow:
+      - dependency-name: "androidx.media3:*"
+    ignore:
+      # Alpha, Beta aur RC versions ko block karega taaki app kabhi crash na ho
+      - dependency-name: "androidx.media3:*"
+        version-requirement: "*alpha*, *beta*, *rc*"

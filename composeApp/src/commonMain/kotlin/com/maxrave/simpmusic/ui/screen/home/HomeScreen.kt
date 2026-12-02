@@ -36,7 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -68,6 +68,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -169,6 +170,7 @@ import com.maxrave.simpmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_WORKO
 import com.maxrave.simpmusic.viewModel.ListState
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -221,18 +223,48 @@ private val listOfHomeChip =
         Res.string.focus,
     )
 
-private fun shouldShowMonthlyWrappedPopup(): Boolean {
+private val HomeCardShape = RoundedCornerShape(22.dp)
+private val HeaderCapsuleShape = RoundedCornerShape(26.dp)
+private val AccountCardShape = RoundedCornerShape(20.dp)
+private val ChipPillShape = RoundedCornerShape(50)
+
+private val SelectedChipContainerBrush =
+    Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.95f),
+            Color(0xFFE2E2E2),
+        ),
+    )
+
+private val UnselectedChipContainerBrush =
+    Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.05f),
+        ),
+    )
+
+private val SelectedChipBorderBrush =
+    Brush.verticalGradient(
+        listOf(Color.White, Color(0xFFD4D4D4)),
+    )
+
+private val UnselectedChipBorderBrush =
+    Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.10f)),
+    )
+
+private fun shouldShowAnnualWrappedPopup(): Boolean {
     val today = now().date
-    if (today.dayOfMonth !in 1..7) return false
-    val monthKey = "${today.year}-${today.monthNumber.toString().padStart(2, '0')}"
-    val markerFile = File(System.getProperty("java.io.tmpdir"), "dhun_wrapped_seen_$monthKey.flag")
+    // Show Annual Dhun Wrapped popup ONLY in December (month 12)
+    if (today.monthNumber != 12) return false
+    val markerFile = File(System.getProperty("java.io.tmpdir"), "dhun_annual_wrapped_seen_${today.year}.flag")
     return !markerFile.exists()
 }
 
-private fun markMonthlyWrappedPopupSeen() {
+private fun markAnnualWrappedPopupSeen() {
     val today = now().date
-    val monthKey = "${today.year}-${today.monthNumber.toString().padStart(2, '0')}"
-    val markerFile = File(System.getProperty("java.io.tmpdir"), "dhun_wrapped_seen_$monthKey.flag")
+    val markerFile = File(System.getProperty("java.io.tmpdir"), "dhun_annual_wrapped_seen_${today.year}.flag")
     runCatching {
         if (!markerFile.exists()) {
             markerFile.createNewFile()
@@ -257,32 +289,36 @@ fun DynamicAmbientBackground(
         label = "SecondaryAmbient",
     )
 
+    val verticalGradient = remember(animatedPrimary, animatedSecondary) {
+        Brush.verticalGradient(
+            colors = listOf(
+                animatedPrimary.copy(alpha = 0.35f),
+                Color(0xFF070B12),
+                animatedSecondary.copy(alpha = 0.28f),
+                Color(0xFF04060A),
+            ),
+        )
+    }
+
+    val diagonalGradient = remember(animatedPrimary, animatedSecondary) {
+        Brush.linearGradient(
+            colors = listOf(
+                animatedSecondary.copy(alpha = 0.25f),
+                Color.Transparent,
+                animatedPrimary.copy(alpha = 0.20f),
+            ),
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        animatedPrimary.copy(alpha = 0.35f),
-                        Color(0xFF070B12),
-                        animatedSecondary.copy(alpha = 0.28f),
-                        Color(0xFF04060A),
-                    ),
-                ),
-            ),
+            .background(verticalGradient),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            animatedSecondary.copy(alpha = 0.25f),
-                            Color.Transparent,
-                            animatedPrimary.copy(alpha = 0.20f),
-                        ),
-                    ),
-                ),
+                .background(diagonalGradient),
         )
     }
 }
@@ -290,7 +326,7 @@ fun DynamicAmbientBackground(
 @Composable
 fun Modifier.homeCleanLiquidGlass(
     backdrop: PlatformBackdrop,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = HomeCardShape,
 ): Modifier {
     if (!LocalLiquidGlassEnabled.current) {
         return this
@@ -298,6 +334,9 @@ fun Modifier.homeCleanLiquidGlass(
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f))
     }
     val isDark = LocalIsDarkTheme.current
+    val surfaceColor = remember(isDark) {
+        (if (isDark) Color.Black else Color.White).copy(alpha = 0.16f)
+    }
     return this
         .clip(shape)
         .drawBackdrop(
@@ -309,13 +348,13 @@ fun Modifier.homeCleanLiquidGlass(
                 colorControls(
                     brightness = 0.05f,
                     contrast = 1f,
-                    saturation = 1.4f,
+                    saturation = 1.35f,
                 )
-                blur(10.dp.toPx())
-                lens(14.dp.toPx(), 28.dp.toPx(), false)
+                blur(8.dp.toPx())
+                lens(10.dp.toPx(), 20.dp.toPx(), false)
             },
             onDrawSurface = {
-                drawRect((if (isDark) Color.Black else Color.White).copy(alpha = 0.16f))
+                drawRect(surfaceColor)
             },
         )
 }
@@ -335,13 +374,12 @@ fun HomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
     val isScrollingUp by scrollState.isScrollingUp()
+    val latestIsScrollingUp by rememberUpdatedState(isScrollingUp)
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()
     val newRelease by viewModel.newRelease.collectAsStateWithLifecycle()
-    val chart by viewModel.chart.collectAsStateWithLifecycle()
     val moodMomentAndGenre by viewModel.exploreMoodItem.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
-    var accountShow by rememberSaveable { mutableStateOf(false) }
     val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
@@ -363,18 +401,26 @@ fun HomeScreen(
 
     val backdrop = rememberBackdrop(Color.Transparent)
 
-    var showMonthlyWrappedPopup by rememberSaveable {
-        mutableStateOf(shouldShowMonthlyWrappedPopup())
+    var showAnnualWrappedPopup by rememberSaveable {
+        mutableStateOf(shouldShowAnnualWrappedPopup())
     }
 
+    val accountShow by remember(homeData, accountInfo) {
+        derivedStateOf {
+            accountInfo != null && homeData.none { it.subtitle == accountInfo?.first }
+        }
+    }
+
+    val quickPicksTitle = stringResource(Res.string.quick_picks)
+
     LaunchedEffect(scrollState) {
-        snapshotFlow { scrollState.firstVisibleItemIndex }
-            .collect {
-                if (it <= 1) {
-                    onScrolling.invoke(true)
-                } else {
-                    onScrolling.invoke(isScrollingUp)
-                }
+        snapshotFlow {
+            val idx = scrollState.firstVisibleItemIndex
+            if (idx <= 1) true else latestIsScrollingUp
+        }
+            .distinctUntilChanged()
+            .collect { showBar ->
+                onScrolling.invoke(showBar)
             }
     }
 
@@ -404,37 +450,30 @@ fun HomeScreen(
             }
         }
     }
-    LaunchedEffect(key1 = homeData) {
-        accountShow = homeData.find { it.subtitle == accountInfo?.first } == null
+
+    val shouldStartPaginate by remember {
+        derivedStateOf {
+            homeListState != ListState.PAGINATION_EXHAUST &&
+                (
+                    scrollState.layoutInfo.visibleItemsInfo
+                        .lastOrNull()
+                        ?.index ?: -9
+                    ) >= (scrollState.layoutInfo.totalItemsCount - 2)
+        }
     }
 
-    val shouldStartPaginate =
-        remember {
-            derivedStateOf {
-                homeListState != ListState.PAGINATION_EXHAUST &&
-                    (
-                        scrollState.layoutInfo.visibleItemsInfo
-                            .lastOrNull()
-                            ?.index ?: -9
-                        ) >= (scrollState.layoutInfo.totalItemsCount - 1)
-            }
-        }
-
-    LaunchedEffect(key1 = shouldStartPaginate.value) {
-        if (shouldStartPaginate.value && homeListState == ListState.IDLE) {
+    LaunchedEffect(key1 = shouldStartPaginate) {
+        if (shouldStartPaginate && homeListState == ListState.IDLE) {
             viewModel.getContinueHomeItem(continuation)
         }
     }
 
-    if (showMonthlyWrappedPopup) {
+    if (showAnnualWrappedPopup) {
         val currentDate = remember { now().date }
-        val monthName = remember(currentDate) {
-            currentDate.month.name.lowercase().replaceFirstChar { it.uppercase() }
-        }
         Dialog(
             onDismissRequest = {
-                markMonthlyWrappedPopupSeen()
-                showMonthlyWrappedPopup = false
+                markAnnualWrappedPopupSeen()
+                showAnnualWrappedPopup = false
             },
         ) {
             Box(
@@ -467,26 +506,26 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
+                            .clip(ChipPillShape)
                             .background(Color.White.copy(alpha = 0.14f))
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = "$monthName ${currentDate.year} Recap",
+                            text = "Annual Recap • ${currentDate.year}",
                             style = typo().labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                             color = Color.White.copy(alpha = 0.9f),
                         )
                     }
 
                     Text(
-                        text = "Your Dhun Wrapped is Ready!",
+                        text = "Dhun Wrapped ${currentDate.year} is Here!",
                         style = typo().titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                         textAlign = TextAlign.Center,
                     )
 
                     Text(
-                        text = "Relive your top tracks, favorite artists, and listening vibes in an interactive story reel.",
+                        text = "Your entire ${currentDate.year} in music—top songs, favorite artists, listening hours, and sound personality.",
                         style = typo().bodyMedium,
                         color = Color.White.copy(alpha = 0.75f),
                         textAlign = TextAlign.Center,
@@ -496,11 +535,11 @@ fun HomeScreen(
 
                     Button(
                         onClick = {
-                            markMonthlyWrappedPopupSeen()
-                            showMonthlyWrappedPopup = false
+                            markAnnualWrappedPopupSeen()
+                            showAnnualWrappedPopup = false
                             navController.navigate(WrappedDestination)
                         },
-                        shape = RoundedCornerShape(50),
+                        shape = ChipPillShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
                             contentColor = Color.Black,
@@ -516,15 +555,15 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Watch Wrapped",
+                            text = "Watch ${currentDate.year} Wrapped",
                             style = typo().titleSmall.copy(fontWeight = FontWeight.Bold),
                         )
                     }
 
                     TextButton(
                         onClick = {
-                            markMonthlyWrappedPopupSeen()
-                            showMonthlyWrappedPopup = false
+                            markAnnualWrappedPopupSeen()
+                            showAnnualWrappedPopup = false
                         },
                     ) {
                         Text(
@@ -580,8 +619,6 @@ fun HomeScreen(
             onDismissRequest = { viewModel.doneShowLogInAlert() },
         )
     }
-
-    val headerCapsuleShape = RoundedCornerShape(26.dp)
 
     Box(
         modifier = Modifier
@@ -660,7 +697,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(bottom = 140.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        item {
+                        item(key = "top_spacer", contentType = "spacer") {
                             Spacer(
                                 modifier = Modifier
                                     .statusBarsPadding()
@@ -674,13 +711,17 @@ fun HomeScreen(
                             )
                         }
 
-                        itemsIndexed(homeData, key = { _, item ->
-                            item.hashCode().toString()
-                        }) { index, item ->
+                        itemsIndexed(
+                            items = homeData,
+                            key = { index, item -> "home_${index}_${item.title}" },
+                            contentType = { _, item ->
+                                if (item.title == quickPicksTitle) "quick_picks" else "home_section"
+                            },
+                        ) { index, item ->
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp),
                             ) {
-                                if (index == 0 && accountInfo != null && accountShow) {
+                                if (index == 0 && accountShow) {
                                     AccountLayout(
                                         accountName = accountInfo?.first ?: "",
                                         url = accountInfo?.second ?: "",
@@ -688,27 +729,24 @@ fun HomeScreen(
                                     )
                                     Spacer(Modifier.height(14.dp))
                                 }
-                                if (item.title == stringResource(Res.string.quick_picks)) {
-                                    AnimatedVisibility(
-                                        visible = homeData.find { it.title == stringResource(Res.string.quick_picks) } != null,
-                                    ) {
-                                        QuickPicks(
-                                            homeItem = (homeData.find { it.title == stringResource(Res.string.quick_picks) } ?: return@AnimatedVisibility).let { content ->
-                                                content.copy(
-                                                    contents = content.contents.mapNotNull { ct ->
-                                                        ct?.copy(
-                                                            artists = ct.artists?.let { art ->
-                                                                if (art.size > 1) art.dropLast(1) else art
-                                                            },
-                                                        )
+                                if (item.title == quickPicksTitle) {
+                                    val normalizedQuickPicks = remember(item) {
+                                        item.copy(
+                                            contents = item.contents.mapNotNull { ct ->
+                                                ct?.copy(
+                                                    artists = ct.artists?.let { art ->
+                                                        if (art.size > 1) art.dropLast(1) else art
                                                     },
                                                 )
                                             },
-                                            navController = navController,
-                                            viewModel = viewModel,
-                                            backdrop = backdrop,
                                         )
                                     }
+                                    QuickPicks(
+                                        homeItem = normalizedQuickPicks,
+                                        navController = navController,
+                                        viewModel = viewModel,
+                                        backdrop = backdrop,
+                                    )
                                 } else {
                                     HomeSectionCard(backdrop = backdrop) {
                                         HomeItem(
@@ -718,7 +756,6 @@ fun HomeScreen(
                                     }
                                 }
 
-                                // Popular shows ke turant neeche Podcast Channels + Search + All A-Z section
                                 if (params == HOME_PARAMS_PODCASTS && index == 0) {
                                     Spacer(Modifier.height(16.dp))
                                     PodcastChannelsSection(
@@ -746,7 +783,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        item {
+                        item(key = "pagination_loader", contentType = "loader") {
                             AnimatedVisibility(
                                 homeListState == ListState.PAGINATING,
                                 enter = expandVertically(),
@@ -760,28 +797,28 @@ fun HomeScreen(
                             }
                         }
                         if (homeListState == ListState.PAGINATION_EXHAUST) {
-                            items(newRelease, key = { it.hashCode() }) {
-                                AnimatedVisibility(visible = newRelease.isNotEmpty()) {
-                                    Box(modifier = Modifier.padding(horizontal = 14.dp)) {
-                                        HomeSectionCard(backdrop = backdrop) {
-                                            HomeItem(navController = navController, data = it)
-                                        }
+                            itemsIndexed(
+                                items = newRelease,
+                                key = { idx, item -> "new_release_${idx}_${item.title}" },
+                                contentType = { _, _ -> "home_section" },
+                            ) { _, releaseItem ->
+                                Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                                    HomeSectionCard(backdrop = backdrop) {
+                                        HomeItem(navController = navController, data = releaseItem)
                                     }
                                 }
                             }
-                            item {
-                                AnimatedVisibility(visible = moodMomentAndGenre != null) {
+                            item(key = "mood_section", contentType = "mood_section") {
+                                moodMomentAndGenre?.let {
                                     Box(modifier = Modifier.padding(horizontal = 14.dp)) {
-                                        moodMomentAndGenre?.let {
-                                            HomeSectionCard(backdrop = backdrop) {
-                                                MoodMomentAndGenre(mood = it, navController = navController)
-                                            }
+                                        HomeSectionCard(backdrop = backdrop) {
+                                            MoodMomentAndGenre(mood = it, navController = navController)
                                         }
                                     }
                                 }
                             }
                         }
-                        item { EndOfPage() }
+                        item(key = "end_of_page", contentType = "footer") { EndOfPage() }
                     }
                 } else {
                     Column(
@@ -815,7 +852,10 @@ fun HomeScreen(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .zIndex(100f)
                 .onGloballyPositioned { coordinates ->
-                    topAppBarHeightPx = coordinates.size.height
+                    val h = coordinates.size.height
+                    if (topAppBarHeightPx != h) {
+                        topAppBarHeightPx = h
+                    }
                 },
         ) {
             Column(
@@ -823,7 +863,7 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .homeCleanLiquidGlass(
                         backdrop = backdrop,
-                        shape = headerCapsuleShape,
+                        shape = HeaderCapsuleShape,
                     ),
             ) {
                 HomeTopAppBar(navController)
@@ -911,8 +951,8 @@ fun PodcastChannelsSection(
     var showAllChannelsDialog by rememberSaveable { mutableStateOf(false) }
     var allFilterQuery by rememberSaveable { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
+    val platformContext = LocalPlatformContext.current
 
-    // Trigger live fetch if user types inside the All dialog
     LaunchedEffect(allFilterQuery, showAllChannelsDialog) {
         if (showAllChannelsDialog && allFilterQuery.trim().length >= 2) {
             delay(350)
@@ -931,7 +971,6 @@ fun PodcastChannelsSection(
         filtered.sortedBy { it.title.trim().lowercase() }
     }
 
-    // Group channels by starting letter A-Z or #
     val groupedByLetter = remember(sourceForAll) {
         sourceForAll.groupBy { item ->
             val firstChar = item.title.trim().firstOrNull()?.uppercaseChar()
@@ -1032,19 +1071,18 @@ fun PodcastChannelsSection(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Filter / Search bar inside All Channels Dialog
                     Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .padding(end = 8.dp)
                                 .height(38.dp)
-                                .clip(RoundedCornerShape(50))
+                                .clip(ChipPillShape)
                                 .background(Color.White.copy(alpha = 0.10f))
                                 .border(
                                     width = 1.dp,
                                     color = Color.White.copy(alpha = 0.20f),
-                                    shape = RoundedCornerShape(50),
+                                    shape = ChipPillShape,
                                 )
                                 .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1141,6 +1179,7 @@ fun PodcastChannelsSection(
                                     items(
                                         items = groupChannels,
                                         key = { (it.browseId ?: "") + it.title },
+                                        contentType = { "channel_row" },
                                     ) { channel ->
                                         val thumbUrl = channel.thumbnails.lastOrNull()?.url
                                         Row(
@@ -1161,11 +1200,14 @@ fun PodcastChannelsSection(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
                                             AsyncImage(
-                                                model =
-                                                    ImageRequest.Builder(LocalPlatformContext.current)
+                                                model = remember(thumbUrl) {
+                                                    ImageRequest.Builder(platformContext)
                                                         .data(thumbUrl)
+                                                        .size(120, 120)
+                                                        .diskCachePolicy(CachePolicy.ENABLED)
                                                         .crossfade(true)
-                                                        .build(),
+                                                        .build()
+                                                },
                                                 placeholder = rememberHolderPainter(),
                                                 error = rememberHolderPainter(),
                                                 contentDescription = channel.title,
@@ -1189,13 +1231,12 @@ fun PodcastChannelsSection(
 
                             Spacer(modifier = Modifier.width(6.dp))
 
-                            // Right-side A-Z Alphabet Fast Scroller Bar
                             var barHeightPx by remember { mutableIntStateOf(0) }
                             Column(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .width(22.dp)
-                                    .clip(RoundedCornerShape(50))
+                                    .clip(ChipPillShape)
                                     .background(Color.White.copy(alpha = 0.08f))
                                     .padding(vertical = 4.dp)
                                     .onGloballyPositioned { barHeightPx = it.size.height }
@@ -1275,12 +1316,12 @@ fun PodcastChannelsSection(
                 Box(
                     modifier =
                         Modifier
-                            .clip(RoundedCornerShape(50))
+                            .clip(ChipPillShape)
                             .background(Color.White.copy(alpha = 0.16f))
                             .border(
                                 width = 1.dp,
                                 color = Color.White.copy(alpha = 0.30f),
-                                shape = RoundedCornerShape(50),
+                                shape = ChipPillShape,
                             )
                             .clickable {
                                 allFilterQuery = ""
@@ -1298,19 +1339,18 @@ fun PodcastChannelsSection(
                 }
             }
 
-            // Search Bar for YouTube Podcast Channels
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp)
                         .height(42.dp)
-                        .clip(RoundedCornerShape(50))
+                        .clip(ChipPillShape)
                         .background(Color.White.copy(alpha = 0.12f))
                         .border(
                             width = 1.dp,
                             color = Color.White.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(50),
+                            shape = ChipPillShape,
                         )
                         .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1397,6 +1437,7 @@ fun PodcastChannelsSection(
                         items(
                             items = channels,
                             key = { (it.browseId ?: "") + it.title },
+                            contentType = { "channel_card" },
                         ) { channel ->
                             HomeItemArtist(
                                 forceDark = true,
@@ -1422,14 +1463,12 @@ fun HomeSectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val cardShape = RoundedCornerShape(22.dp)
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .homeCleanLiquidGlass(
                 backdrop = backdrop,
-                shape = cardShape,
+                shape = HomeCardShape,
             )
             .padding(vertical = 12.dp),
         content = content,
@@ -1442,40 +1481,18 @@ fun iOSGlassChip(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
-    val pillShape = RoundedCornerShape(50)
-
-    val containerBrush = if (isSelected) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.95f),
-                Color(0xFFE2E2E2),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.05f),
-            ),
-        )
-    }
-
+    val containerBrush = if (isSelected) SelectedChipContainerBrush else UnselectedChipContainerBrush
+    val borderBrush = if (isSelected) SelectedChipBorderBrush else UnselectedChipBorderBrush
     val contentColor = if (isSelected) Color.Black else Color.White
 
     Box(
         modifier = Modifier
-            .clip(pillShape)
+            .clip(ChipPillShape)
             .background(brush = containerBrush)
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = if (isSelected) {
-                        listOf(Color.White, Color(0xFFD4D4D4))
-                    } else {
-                        listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.10f))
-                    },
-                ),
-                shape = pillShape,
+                brush = borderBrush,
+                shape = ChipPillShape,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 7.dp),
@@ -1494,8 +1511,7 @@ fun iOSGlassChip(
 @Composable
 fun HomeTopAppBar(navController: NavController) {
     val hour = remember {
-        val date = now().time
-        date.hour
+        now().time.hour
     }
     TopAppBar(
         windowInsets = WindowInsets(0, 0, 0, 0),
@@ -1543,14 +1559,13 @@ fun AccountLayout(
     url: String,
     backdrop: PlatformBackdrop,
 ) {
-    val cardShape = RoundedCornerShape(20.dp)
-
+    val platformContext = LocalPlatformContext.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .homeCleanLiquidGlass(
                 backdrop = backdrop,
-                shape = cardShape,
+                shape = AccountCardShape,
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
@@ -1562,12 +1577,15 @@ fun AccountLayout(
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalPlatformContext.current)
-                    .data(url)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(url)
-                    .crossfade(true)
-                    .build(),
+                model = remember(url) {
+                    ImageRequest.Builder(platformContext)
+                        .data(url)
+                        .size(120, 120)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .diskCacheKey(url)
+                        .crossfade(true)
+                        .build()
+                },
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = null,
@@ -1609,19 +1627,18 @@ fun QuickPicks(
         )
     }
 
-    val cardShape = RoundedCornerShape(22.dp)
-
     Column(
         Modifier
             .fillMaxWidth()
             .homeCleanLiquidGlass(
                 backdrop = backdrop,
-                shape = cardShape,
+                shape = HomeCardShape,
             )
             .padding(horizontal = 14.dp, vertical = 14.dp)
             .onGloballyPositioned { coordinates ->
-                with(localDensity) {
-                    widthDp = coordinates.size.width.toDp()
+                val newWidth = with(localDensity) { coordinates.size.width.toDp() }
+                if (widthDp != newWidth) {
+                    widthDp = newWidth
                 }
             },
     ) {
@@ -1646,17 +1663,21 @@ fun QuickPicks(
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
         ) {
-            items(homeItem.contents, key = { it.hashCode() }) {
-                if (it != null) {
+            itemsIndexed(
+                items = homeItem.contents,
+                key = { idx, item -> "qp_${item?.videoId ?: item?.title}_$idx" },
+                contentType = { _, _ -> "quick_pick_item" },
+            ) { _, content ->
+                if (content != null) {
                     QuickPicksItem(
                         onClick = {
-                            val firstQueue: Track = it.toTrack()
+                            val firstQueue: Track = content.toTrack()
                             viewModel.setQueueData(
                                 QueueData.Data(
                                     listTracks = arrayListOf(firstQueue),
                                     firstPlayedTrack = firstQueue,
-                                    playlistId = "RDAMVM${it.videoId}",
-                                    playlistName = "\"${it.title}\" Radio",
+                                    playlistId = "RDAMVM${content.videoId}",
+                                    playlistName = "\"${content.title}\" Radio",
                                     playlistType = PlaylistType.RADIO,
                                     continuation = null,
                                 ),
@@ -1664,10 +1685,10 @@ fun QuickPicks(
                             viewModel.loadMediaItem(firstQueue, type = Config.SONG_CLICK)
                         },
                         onLongClick = {
-                            track = it.toTrack()
+                            track = content.toTrack()
                             bottomSheetShow = true
                         },
-                        data = it,
+                        data = content,
                         widthDp = widthDp,
                     )
                 }
@@ -1705,7 +1726,11 @@ fun MoodMomentAndGenre(
                 state = gridState,
                 flingBehavior = flingBehavior,
             ) {
-                items(section.items, key = { it.params }) { item ->
+                itemsIndexed(
+                    items = section.items,
+                    key = { idx, item -> "mood_${item.params}_$idx" },
+                    contentType = { _, _ -> "mood_item" },
+                ) { _, item ->
                     MoodMomentAndGenreHomeItem(
                         title = item.title,
                         stripeColor = item.stripeColor,
@@ -1751,8 +1776,9 @@ fun ChartData(
 
     Column(
         Modifier.onGloballyPositioned { coordinates ->
-            with(localDensity) {
-                gridWidthDp = coordinates.size.width.toDp()
+            val newWidth = with(localDensity) { coordinates.size.width.toDp() }
+            if (gridWidthDp != newWidth) {
+                gridWidthDp = newWidth
             }
         },
     ) {
@@ -1772,10 +1798,14 @@ fun ChartData(
                 state = lazyListState,
                 flingBehavior = snapperFlingBehavior,
             ) {
-                items(item.playlists.size, key = { index ->
-                    val data = item.playlists[index]
-                    data.id + data.title + index
-                }) {
+                items(
+                    count = item.playlists.size,
+                    key = { index ->
+                        val data = item.playlists[index]
+                        "chart_pl_${data.id}_${data.title}_$index"
+                    },
+                    contentType = { "chart_playlist" },
+                ) {
                     HomeItemContentPlaylist(
                         onClick = {
                             navController.navigate(
@@ -1805,10 +1835,14 @@ fun ChartData(
             state = lazyListState2,
             flingBehavior = snapperFlingBehavior2,
         ) {
-            items(chart.artists.itemArtists.size, key = { index ->
-                val item = chart.artists.itemArtists[index]
-                item.title + item.browseId + index
-            }) {
+            items(
+                count = chart.artists.itemArtists.size,
+                key = { index ->
+                    val item = chart.artists.itemArtists[index]
+                    "chart_artist_${item.browseId}_${item.title}_$index"
+                },
+                contentType = { "chart_artist" },
+            ) {
                 val data = chart.artists.itemArtists[it]
                 ItemArtistChart(
                     onClick = {

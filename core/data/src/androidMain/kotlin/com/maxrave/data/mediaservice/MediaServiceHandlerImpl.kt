@@ -207,6 +207,8 @@ internal class MediaServiceHandlerImpl(
     private var updateNotificationJob: Job? = null
     private var toggleLikeJob: Job? = null
     private var loadJob: Job? = null
+    private var getRelatedJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var songEntityJob: Job? = null
     private var jobWatchtime: Job? = null
     private var getDataOfNowPlayingTrackStateJob: Job? = null
@@ -885,6 +887,9 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun toggleRadio() {
+        getRelatedJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         coroutineScope.launch {
             val currentSong = nowPlayingState.value.songEntity ?: return@launch
             songRepository
@@ -993,6 +998,9 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun resetSongAndQueue() {
+        getRelatedJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         player.clearMediaItems()
         _queueData.value = QueueData()
     }
@@ -1098,6 +1106,9 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun clearMediaItems() {
+        getRelatedJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         player.clearMediaItems()
     }
 
@@ -1147,6 +1158,9 @@ internal class MediaServiceHandlerImpl(
     override fun shufflePlaylist(randomTrackIndex: Int) {
         val playlistId = _queueData.value.data.playlistId ?: return
         val firstPlayedTrack = _queueData.value.data.firstPlayedTrack ?: return
+        getRelatedJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         coroutineScope.launch {
             if (playlistId.startsWith(LOCAL_PLAYLIST_ID)) {
                 songRepository.insertSong(firstPlayedTrack.toSongEntity()).collect {}
@@ -1181,11 +1195,15 @@ internal class MediaServiceHandlerImpl(
 
     override fun loadMore() {
         if (queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZING) return
-        val playlistId = _queueData.value.data.playlistId ?: return
-        val continuation = _queueData.value.data.continuation
+        val currentQueueSnapshot = _queueData.value.data
+        val playlistId = currentQueueSnapshot.playlistId ?: return
+        val continuation = currentQueueSnapshot.continuation
+        val currentPlaylistType = currentQueueSnapshot.playlistType
+
         if (continuation != null) {
             if (playlistId.startsWith(LOCAL_PLAYLIST_ID)) {
-                coroutineScope.launch {
+                loadMoreJob?.cancel()
+                loadMoreJob = coroutineScope.launch {
                     _queueData.update {
                         it.copy(
                             queueState = QueueData.StateSource.STATE_INITIALIZING,
@@ -1195,13 +1213,20 @@ internal class MediaServiceHandlerImpl(
                         try {
                             playlistId.replace(LOCAL_PLAYLIST_ID, "").toLong()
                         } catch (e: NumberFormatException) {
+                            _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
                             return@launch
                         }
                     if (continuation.startsWith("SHUFFLE")) {
                         val regex = Regex("(?<=SHUFFLE)\\d+(?=_)")
-                        var offset = regex.find(continuation)?.value?.toInt() ?: return@launch
+                        var offset = regex.find(continuation)?.value?.toInt() ?: run {
+                            _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
+                            return@launch
+                        }
                         val posString = continuation.removePrefix("SHUFFLE${offset}_")
-                        val listPosition = fromStringToListInt(posString) ?: return@launch
+                        val listPosition = fromStringToListInt(posString) ?: run {
+                            _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
+                            return@launch
+                        }
                         val theLastLoad = 50 * (offset + 1) >= listPosition.size
                         localPlaylistRepository
                             .getPlaylistPairSongByListPosition(
@@ -1227,9 +1252,11 @@ internal class MediaServiceHandlerImpl(
                                                     ),
                                             )
                                         }
+                                    } else {
+                                        _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
                                     }
                                 }
-                            }
+                            } ?: _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
                     } else if (
                         continuation.startsWith(ASC) ||
                         continuation.startsWith(DESC) ||
@@ -1260,8 +1287,12 @@ internal class MediaServiceHandlerImpl(
                                             }
                                         val timestamp = timestampString.toLong()
                                         converters.fromTimestamp(timestamp)
-                                            ?: return@launch
+                                            ?: run {
+                                                _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
+                                                return@launch
+                                            }
                                     } catch (e: Exception) {
+                                        _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
                                         return@launch
                                     }
                                 localPlaylistRepository
@@ -1356,21 +1387,27 @@ internal class MediaServiceHandlerImpl(
                     }
                 }
             } else {
-                coroutineScope.launch {
+                loadMoreJob?.cancel()
+                loadMoreJob = coroutineScope.launch {
                     _queueData.update {
                         it.copy(
                             queueState = QueueData.StateSource.STATE_INITIALIZING,
                         )
                     }
+                    val isOnlinePlaylist = currentPlaylistType == PlaylistType.PLAYLIST
                     songRepository
-                        .getContinueTrack(playlistId, continuation)
+                        .getContinueTrack(playlistId, continuation, fromPlaylist = isOnlinePlaylist)
                         .lastOrNull()
                         .let { response ->
+                            // Abort if user switched to another playlist/queue while fetching
+                            if (_queueData.value.data.playlistId != playlistId) {
+                                return@launch
+                            }
                             val list = response?.first
-                            if (list != null) {
+                            if (!list.isNullOrEmpty()) {
                                 val currentSong = nowPlayingState.value.songEntity
                                     ?: queueData.value.data.firstPlayedTrack?.toSongEntity()
-                                val tracksToLoad = if (currentSong != null && isDevotionalTrack(currentSong.title)) {
+                                val tracksToLoad = if (!isOnlinePlaylist && currentSong != null && isDevotionalTrack(currentSong.title)) {
                                     val filtered = list.filter { isDevotionalTrack(it.title) || it.videoId == currentSong.videoId }
                                     filtered.toCollection(arrayListOf())
                                 } else {
@@ -1378,6 +1415,8 @@ internal class MediaServiceHandlerImpl(
                                 }
                                 if (tracksToLoad.isNotEmpty()) {
                                     loadMoreCatalog(tracksToLoad)
+                                } else {
+                                    _queueData.update { it.copy(queueState = QueueData.StateSource.STATE_INITIALIZED) }
                                 }
                                 _queueData.update {
                                     it.copy(
@@ -1385,6 +1424,7 @@ internal class MediaServiceHandlerImpl(
                                             it.data.copy(
                                                 continuation = response.second,
                                             ),
+                                        queueState = QueueData.StateSource.STATE_INITIALIZED,
                                     )
                                 }
                             } else {
@@ -1394,9 +1434,15 @@ internal class MediaServiceHandlerImpl(
                                             it.data.copy(
                                                 continuation = null,
                                             ),
+                                        queueState = QueueData.StateSource.STATE_INITIALIZED,
                                     )
                                 }
-                                if (runBlocking { dataStoreManager.endlessQueue.first() } == TRUE) {
+                                // Only fall back to endless radio after the LAST track of an explicit playlist finishes
+                                val isAtEndOfPlaylist =
+                                    player.currentMediaItemIndex >= (player.mediaItemCount - 1)
+                                if (runBlocking { dataStoreManager.endlessQueue.first() } == TRUE &&
+                                    (!isOnlinePlaylist || isAtEndOfPlaylist)
+                                ) {
                                     val lastTrack =
                                         queueData.value.data.listTracks
                                             .lastOrNull() ?: return@launch
@@ -1409,6 +1455,7 @@ internal class MediaServiceHandlerImpl(
                                             data =
                                                 it.data.copy(
                                                     playlistId = radioId,
+                                                    playlistType = PlaylistType.RADIO,
                                                 ),
                                             queueState = QueueData.StateSource.STATE_INITIALIZED,
                                         )
@@ -1420,14 +1467,19 @@ internal class MediaServiceHandlerImpl(
                         }
                 }
             }
-        } else if (runBlocking { dataStoreManager.endlessQueue.first() } == TRUE) {
+        } else if (runBlocking { dataStoreManager.endlessQueue.first() } == TRUE &&
+            (currentPlaylistType == PlaylistType.RADIO || player.currentMediaItemIndex >= (player.mediaItemCount - 1))
+        ) {
             val lastTrack =
                 queueData.value.data.listTracks
                     .lastOrNull() ?: return
             _queueData.update {
                 it.copy(
                     queueState = QueueData.StateSource.STATE_INITIALIZED,
-                    data = it.data.copy(playlistId = "RDAMVM${lastTrack.videoId}"),
+                    data = it.data.copy(
+                        playlistId = "RDAMVM${lastTrack.videoId}",
+                        playlistType = PlaylistType.RADIO,
+                    ),
                 )
             }
             reorderShuffledQueue(player.getCurrentMediaTimeLine())
@@ -1437,8 +1489,23 @@ internal class MediaServiceHandlerImpl(
 
     override fun getRelated(videoId: String) {
         if (queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZING) return
-        coroutineScope.launch {
+        // Never overwrite an active explicit Playlist or Album with radio tracks
+        if (queueData.value.data.playlistType == PlaylistType.PLAYLIST ||
+            queueData.value.data.playlistType == PlaylistType.ALBUM
+        ) {
+            return
+        }
+        getRelatedJob?.cancel()
+        getRelatedJob = coroutineScope.launch {
+            val expectedPlaylistId = queueData.value.data.playlistId
             songRepository.getRelatedData(videoId).collect { response ->
+                // Abort immediately if the user switched to a playlist/album while request was in flight
+                if (queueData.value.data.playlistId != expectedPlaylistId ||
+                    queueData.value.data.playlistType == PlaylistType.PLAYLIST ||
+                    queueData.value.data.playlistType == PlaylistType.ALBUM
+                ) {
+                    return@collect
+                }
                 when (response) {
                     is Resource.Success -> {
                         val rawTracks = response.data?.first ?: emptyList()
@@ -1486,11 +1553,19 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun setQueueData(queueData: QueueData.Data) {
+        getRelatedJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+
+        val isExplicitCollection =
+            queueData.playlistType == PlaylistType.PLAYLIST ||
+                queueData.playlistType == PlaylistType.ALBUM
+
         val currentTitle = nowPlayingState.value.songEntity?.title
             ?: queueData.firstPlayedTrack?.title
             ?: queueData.listTracks.firstOrNull()?.title
 
-        val isDevotional = currentTitle != null && isDevotionalTrack(currentTitle)
+        val isDevotional = !isExplicitCollection && currentTitle != null && isDevotionalTrack(currentTitle)
 
         val tracksToSet = if (isDevotional) {
             val filtered = queueData.listTracks.filter { track ->
@@ -1505,6 +1580,7 @@ internal class MediaServiceHandlerImpl(
 
         _queueData.update {
             it.copy(
+                queueState = QueueData.StateSource.STATE_INITIALIZED,
                 data = cleanedQueueData,
             )
         }
@@ -1558,6 +1634,9 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun reset() {
+        getRelatedJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         _queueData.value = QueueData()
     }
 
@@ -1566,7 +1645,7 @@ internal class MediaServiceHandlerImpl(
         index: Int?,
     ) {
         updateCatalog(downloaded, index).let {
-            if (index != 0 && index != null) {
+            if (index != 0 && index != null && index in 0 until player.mediaItemCount) {
                 moveMediaItem(0, index)
             }
             updateNextPreviousTrackAvailability()
@@ -1589,11 +1668,15 @@ internal class MediaServiceHandlerImpl(
             )
         }
 
+        val isExplicitCollection =
+            queueData.value.data.playlistType == PlaylistType.PLAYLIST ||
+                queueData.value.data.playlistType == PlaylistType.ALBUM
+
         val currentSong = nowPlayingState.value.songEntity
             ?: queueData.value.data.firstPlayedTrack?.toSongEntity()
             ?: listTrack.firstOrNull()?.toSongEntity()
 
-        val isCurrentDevotional = currentSong != null && isDevotionalTrack(currentSong.title)
+        val isCurrentDevotional = !isExplicitCollection && currentSong != null && isDevotionalTrack(currentSong.title)
 
         val filteredList = if (isCurrentDevotional) {
             val matched = listTrack.filter { track ->
@@ -1736,7 +1819,7 @@ internal class MediaServiceHandlerImpl(
             val catalogMetadata: ArrayList<Track> = arrayListOf()
             for (i in list.indices) {
                 val track = list[i]
-                if (track == current) continue
+                if (current != null && i == index && track.videoId == current.videoId) continue
                 var thumbUrl =
                     track.thumbnails?.lastOrNull()?.url
                         ?: "http://i.ytimg.com/vi/${track.videoId}/maxresdefault.jpg"
@@ -1906,7 +1989,7 @@ internal class MediaServiceHandlerImpl(
             _queueData.update {
                 it.addTrackList(catalogMetadata)
             }
-            delay(200)
+            delay(50)
         }
         if (current != null && index != null) {
             _queueData.update {
@@ -1917,6 +2000,7 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun addQueueToPlayer() {
+        getRelatedJob?.cancel()
         loadJob?.cancel()
         loadJob =
             coroutineScope.launch {
@@ -1925,6 +2009,7 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun loadPlaylistOrAlbum(index: Int?) {
+        getRelatedJob?.cancel()
         loadJob?.cancel()
         loadJob =
             coroutineScope.launch {
@@ -2307,6 +2392,8 @@ internal class MediaServiceHandlerImpl(
             toggleLikeJob?.cancel()
             updateNotificationJob?.cancel()
             loadJob?.cancel()
+            getRelatedJob?.cancel()
+            loadMoreJob?.cancel()
             songEntityJob?.cancel()
             getSkipSegmentsJob?.cancel()
             getFormatJob?.cancel()
@@ -2381,16 +2468,27 @@ internal class MediaServiceHandlerImpl(
             nowPlayingState.value.songEntity?.let { updateDiscordRpc(it) }
         }
 
-        val isDevicePlaylist = queueData.value.data.playlistId == "DEVICE_SONGS"
-        if (!isDevicePlaylist) {
-            queueData.value.data.listTracks.let { list ->
-                if ((list.size > 3 || runBlocking { dataStoreManager.endlessQueue.first() == TRUE }) &&
-                    (list.size - player.currentMediaItemIndex) < 3 &&
-                    (list.size - player.currentMediaItemIndex) >= 0 &&
-                    queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZED
-                ) {
-                    loadMore()
+        val currentData = queueData.value.data
+        val isDevicePlaylist = currentData.playlistId == "DEVICE_SONGS"
+        val isExplicitCollection =
+            currentData.playlistType == PlaylistType.PLAYLIST ||
+                currentData.playlistType == PlaylistType.ALBUM
+        val hasMoreContinuation = !currentData.continuation.isNullOrEmpty()
+
+        if (!isDevicePlaylist && queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZED) {
+            val list = currentData.listTracks
+            val remainingAhead = list.size - player.currentMediaItemIndex
+            val shouldLoadMore =
+                if (isExplicitCollection) {
+                    // For explicit playlists/albums: fetch next page when <3 tracks left, or trigger endless radio ONLY on the very last track
+                    (hasMoreContinuation && remainingAhead in 0..2) ||
+                        (!hasMoreContinuation && remainingAhead <= 1 && runBlocking { dataStoreManager.endlessQueue.first() == TRUE })
+                } else {
+                    (list.size > 3 || runBlocking { dataStoreManager.endlessQueue.first() == TRUE }) &&
+                        remainingAhead in 0..2
                 }
+            if (shouldLoadMore) {
+                loadMore()
             }
         }
 
@@ -2513,14 +2611,9 @@ internal class MediaServiceHandlerImpl(
     }
 }
 
-/**
- * Intelligent Devotional / Bhakti / Navratri Theme Classifier.
- * Normalizes input, strictly drops party/item songs, and requires verified devotional markers.
- */
 private fun isDevotionalTrack(title: String): Boolean {
     val t = title.lowercase().replace(Regex("[^a-zA-Z0-9\\s]"), " ")
 
-    // 1. Strict Negative Exclusion (Party / Romantic / Item / DJ songs)
     val nonDevotionalWords = listOf(
         "lahanga", "meter", "salwar", "kamariya", "choli", "bhatar", "saiya",
         "palang", "raat", "jawani", "item", "arkestra", "orchestra", "remix club",
@@ -2532,7 +2625,6 @@ private fun isDevotionalTrack(title: String): Boolean {
         return false
     }
 
-    // 2. Strict Positive Devotional Keywords
     val devotionalKeywords = listOf(
         "bhakti", "bhajan", "aarti", "arti", "navratri", "devi", "mata",
         "maiya", "maiyya", "durga", "kali", "sherawali", "pachra",

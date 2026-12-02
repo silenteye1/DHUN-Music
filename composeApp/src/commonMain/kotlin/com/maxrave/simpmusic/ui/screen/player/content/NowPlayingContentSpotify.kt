@@ -24,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -199,15 +198,32 @@ import simpmusic.composeapp.generated.resources.spotify_lyrics_provider
 import simpmusic.composeapp.generated.resources.unsynced
 import simpmusic.composeapp.generated.resources.view_count
 
+private val LiquidGlassRimBrush =
+    Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.42f),
+            Color.White.copy(alpha = 0.08f),
+        ),
+    )
+
+private val DefaultGlassShape = RoundedCornerShape(26.dp)
+private val CardGlassShape = RoundedCornerShape(20.dp)
+private val DesktopCardGlassShape = RoundedCornerShape(22.dp)
+private val PillGlassShape = RoundedCornerShape(50)
+private val ToolbarGlassShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+
 @Composable
 fun Modifier.playerLiquidGlass(
     backdrop: PlatformBackdrop?,
-    shape: Shape = RoundedCornerShape(26.dp),
+    shape: Shape = DefaultGlassShape,
     hazeState: HazeState? = null,
     isLiquidGlassEnabled: Boolean = true,
 ): Modifier {
     if (backdrop != null && isLiquidGlassEnabled) {
         val isDark = LocalIsDarkTheme.current
+        val surfaceColor = remember(isDark) {
+            (if (isDark) Color.Black else Color.White).copy(alpha = 0.22f)
+        }
         return this
             .clip(shape)
             .drawBackdrop(
@@ -219,23 +235,18 @@ fun Modifier.playerLiquidGlass(
                     colorControls(
                         brightness = 0.05f,
                         contrast = 1.05f,
-                        saturation = 1.35f,
+                        saturation = 1.3f,
                     )
-                    blur(12.dp.toPx())
-                    lens(14.dp.toPx(), 28.dp.toPx(), false)
+                    blur(10.dp.toPx())
+                    lens(10.dp.toPx(), 20.dp.toPx(), false)
                 },
                 onDrawSurface = {
-                    drawRect((if (isDark) Color.Black else Color.White).copy(alpha = 0.22f))
+                    drawRect(surfaceColor)
                 },
             )
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.45f),
-                        Color.White.copy(alpha = 0.08f),
-                    ),
-                ),
+                brush = LiquidGlassRimBrush,
                 shape = shape,
             )
     }
@@ -265,8 +276,9 @@ fun NowPlayingContentSpotify(
     val isLiquidGlassEnabled by remember {
         dataStoreManager.enableLiquidGlass.map { it == DataStoreManager.TRUE }
     }.collectAsStateWithLifecycle(initialValue = true)
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val hazeState = rememberHazeState(blurEnabled = isLiquidGlassEnabled)
     val playerBackdrop = LocalPlayerBackdrop.current
+    val platformContext = LocalPlatformContext.current
 
     val screenInfo = getScreenSizeInfo()
     val localDensity = LocalDensity.current
@@ -285,23 +297,27 @@ fun NowPlayingContentSpotify(
     var is2xActive by remember { mutableStateOf(false) }
     var normalSpeed by remember { mutableFloatStateOf(1f) }
 
-    val isDesktop = getPlatform() == Platform.Desktop
+    val isDesktop = remember { getPlatform() == Platform.Desktop }
 
     val currentTrack = state.artworkQueue.getOrNull(state.currentOrderIndex)
     val isPodcastTrack =
         remember(
-            state.screenData.isVideo,
             state.screenData.playlistName,
             state.screenData.nowPlayingTitle,
             currentTrack?.videoType,
+            currentTrack?.durationSeconds,
         ) {
-            state.screenData.isVideo ||
-                currentTrack?.videoType?.contains("PODCAST", ignoreCase = true) == true ||
+            val durationSec = currentTrack?.durationSeconds ?: 0
+            currentTrack?.videoType?.contains("PODCAST", ignoreCase = true) == true ||
+                currentTrack?.videoType?.contains("EPISODE", ignoreCase = true) == true ||
                 state.screenData.playlistName.contains("podcast", ignoreCase = true) ||
-                state.screenData.nowPlayingTitle.contains("podcast", ignoreCase = true)
+                state.screenData.playlistName.contains("episode", ignoreCase = true) ||
+                state.screenData.nowPlayingTitle.contains("podcast", ignoreCase = true) ||
+                state.screenData.nowPlayingTitle.contains("episode", ignoreCase = true) ||
+                state.screenData.nowPlayingTitle.contains("ep.", ignoreCase = true) ||
+                durationSec >= 1800
         }
 
-    // Normal song chalne par video mode ko auto-reset karein
     LaunchedEffect(isPodcastTrack, state.shouldShowVideo) {
         if (!isPodcastTrack && state.shouldShowVideo) {
             actions.onToggleVideoMode(false)
@@ -366,8 +382,7 @@ fun NowPlayingContentSpotify(
                                 .basicMarquee(
                                     iterations = Int.MAX_VALUE,
                                     animationMode = MarqueeAnimationMode.Immediately,
-                                )
-                                .focusable(),
+                                ),
                         )
                     }
                 },
@@ -429,21 +444,22 @@ fun NowPlayingContentSpotify(
                     var artworkUrl by remember(state.screenData.thumbnailURL) {
                         mutableStateOf(state.screenData.thumbnailURL)
                     }
+                    val showVideoPlayer = isPodcastTrack && state.shouldShowVideo
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .widthIn(max = 310.dp)
                             .fillMaxWidth(0.75f)
-                            .aspectRatio(if (!state.screenData.isVideo || !state.shouldShowVideo) 1f else 16f / 9f)
+                            .aspectRatio(if (!showVideoPlayer) 1f else 16f / 9f)
                             .shadow(
                                 elevation = 24.dp,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = CardGlassShape,
                                 spotColor = state.spotShadowColor.copy(alpha = 0.75f),
                                 ambientColor = Color.Black.copy(alpha = 0.4f),
                             )
-                            .clip(RoundedCornerShape(20.dp)),
+                            .clip(CardGlassShape),
                     ) {
-                        if (state.screenData.isVideo && state.shouldShowVideo) {
+                        if (showVideoPlayer) {
                             MediaPlayerViewWithSubtitle(
                                 playerName = MAIN_PLAYER,
                                 modifier = Modifier.fillMaxSize(),
@@ -459,14 +475,16 @@ fun NowPlayingContentSpotify(
                             )
                         } else {
                             AsyncImage(
-                                model = ImageRequest
-                                    .Builder(LocalPlatformContext.current)
-                                    .data(artworkUrl)
-                                    .size(720, 720)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .diskCacheKey(artworkUrl + "BIGGER")
-                                    .crossfade(false)
-                                    .build(),
+                                model = remember(artworkUrl) {
+                                    ImageRequest
+                                        .Builder(platformContext)
+                                        .data(artworkUrl)
+                                        .size(640, 640)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCacheKey(artworkUrl + "BIGGER")
+                                        .crossfade(false)
+                                        .build()
+                                },
                                 contentDescription = state.screenData.nowPlayingTitle,
                                 onSuccess = {
                                     actions.onArtworkBitmap(it.result.image.toImageBitmap())
@@ -492,14 +510,13 @@ fun NowPlayingContentSpotify(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    val glassPodShape = RoundedCornerShape(26.dp)
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
                             .fillMaxWidth()
                             .playerLiquidGlass(
                                 backdrop = playerBackdrop,
-                                shape = glassPodShape,
+                                shape = DefaultGlassShape,
                                 hazeState = hazeState,
                                 isLiquidGlassEnabled = isLiquidGlassEnabled,
                             )
@@ -678,13 +695,12 @@ fun NowPlayingContentSpotify(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (state.screenData.lyricsData != null) {
-                        val lyricsCardShape = RoundedCornerShape(22.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .playerLiquidGlass(
                                     backdrop = playerBackdrop,
-                                    shape = lyricsCardShape,
+                                    shape = DesktopCardGlassShape,
                                     hazeState = hazeState,
                                     isLiquidGlassEnabled = isLiquidGlassEnabled,
                                 ),
@@ -773,7 +789,7 @@ fun NowPlayingContentSpotify(
                                 .height(260.dp)
                                 .playerLiquidGlass(
                                     backdrop = playerBackdrop,
-                                    shape = RoundedCornerShape(22.dp),
+                                    shape = DesktopCardGlassShape,
                                     hazeState = hazeState,
                                     isLiquidGlassEnabled = isLiquidGlassEnabled,
                                 ),
@@ -788,13 +804,12 @@ fun NowPlayingContentSpotify(
                     }
 
                     if (state.screenData.songInfoData != null) {
-                        val artistCardShape = RoundedCornerShape(20.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .playerLiquidGlass(
                                     backdrop = playerBackdrop,
-                                    shape = artistCardShape,
+                                    shape = CardGlassShape,
                                     hazeState = hazeState,
                                     isLiquidGlassEnabled = isLiquidGlassEnabled,
                                 )
@@ -809,13 +824,16 @@ fun NowPlayingContentSpotify(
                             ) {
                                 val thumb = state.screenData.songInfoData?.authorThumbnail
                                 AsyncImage(
-                                    model = ImageRequest
-                                        .Builder(LocalPlatformContext.current)
-                                        .data(thumb)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .diskCacheKey(thumb)
-                                        .crossfade(false)
-                                        .build(),
+                                    model = remember(thumb) {
+                                        ImageRequest
+                                            .Builder(platformContext)
+                                            .data(thumb)
+                                            .size(200, 200)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .diskCacheKey(thumb)
+                                            .crossfade(false)
+                                            .build()
+                                    },
                                     placeholder = rememberHolderPainter(isVideo = true),
                                     error = rememberHolderPainter(isVideo = true),
                                     contentDescription = null,
@@ -844,13 +862,12 @@ fun NowPlayingContentSpotify(
                             }
                         }
 
-                        val metaCardShape = RoundedCornerShape(20.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .playerLiquidGlass(
                                     backdrop = playerBackdrop,
-                                    shape = metaCardShape,
+                                    shape = CardGlassShape,
                                     hazeState = hazeState,
                                     isLiquidGlassEnabled = isLiquidGlassEnabled,
                                 ),
@@ -942,7 +959,8 @@ fun NowPlayingContentSpotify(
                 ) { page ->
                     val pageTrack = state.artworkQueue.getOrNull(page)
                     val isCurrentArtworkPage = page == state.currentOrderIndex
-                    val pageHasCanvas = isCurrentArtworkPage && state.screenData.canvasData != null && !state.shouldShowVideo
+                    val showVideoPlayer = isPodcastTrack && state.shouldShowVideo
+                    val pageHasCanvas = isCurrentArtworkPage && state.screenData.canvasData != null && !showVideoPlayer
 
                     val pagePaletteState = rememberPaletteState()
                     val pageStartColor =
@@ -976,15 +994,6 @@ fun NowPlayingContentSpotify(
                                     interactionSource = remember { MutableInteractionSource() },
                                 ),
                     ) {
-                        if (!isCurrentArtworkPage && pageTrack != null) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Transparent),
-                            )
-                        }
-
                         if (pageHasCanvas) {
                             Crossfade(targetState = state.screenData.canvasData?.isVideo) { isVideo ->
                                 if (isVideo == true) {
@@ -999,15 +1008,17 @@ fun NowPlayingContentSpotify(
                                         )
                                     }
                                 } else if (isVideo == false) {
+                                    val canvasUrl = state.screenData.canvasData?.url
                                     AsyncImage(
-                                        model =
+                                        model = remember(canvasUrl) {
                                             ImageRequest
-                                                .Builder(LocalPlatformContext.current)
-                                                .data(state.screenData.canvasData?.url)
+                                                .Builder(platformContext)
+                                                .data(canvasUrl)
                                                 .diskCachePolicy(CachePolicy.ENABLED)
-                                                .diskCacheKey(state.screenData.canvasData?.url)
-                                                .crossfade(550)
-                                                .build(),
+                                                .diskCacheKey(canvasUrl)
+                                                .crossfade(350)
+                                                .build()
+                                        },
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -1104,15 +1115,16 @@ fun NowPlayingContentSpotify(
                                                 ),
                                     ) {
                                         AsyncImage(
-                                            model =
+                                            model = remember(artworkUrl) {
                                                 ImageRequest
-                                                    .Builder(LocalPlatformContext.current)
+                                                    .Builder(platformContext)
                                                     .data(artworkUrl)
-                                                    .size(1080, 1080)
+                                                    .size(640, 640)
                                                     .memoryCachePolicy(CachePolicy.ENABLED)
                                                     .diskCacheKey(artworkUrl + "BIGGER")
-                                                    .crossfade(300)
-                                                    .build(),
+                                                    .crossfade(250)
+                                                    .build()
+                                            },
                                             contentDescription = "",
                                             onSuccess = {
                                                 actions.onArtworkBitmap(
@@ -1131,11 +1143,11 @@ fun NowPlayingContentSpotify(
                                                     .align(Alignment.Center)
                                                     .fillMaxWidth()
                                                     .aspectRatio(
-                                                        if (!state.screenData.isVideo) 1f else 16f / 9,
+                                                        if (!showVideoPlayer) 1f else 16f / 9,
                                                     ).clip(
                                                         RoundedCornerShape(16.dp),
                                                     ).alpha(
-                                                        if (!state.screenData.isVideo || !state.shouldShowVideo) 1f else 0f,
+                                                        if (!showVideoPlayer) 1f else 0f,
                                                     ),
                                         )
 
@@ -1287,12 +1299,12 @@ fun NowPlayingContentSpotify(
                                             Box(
                                                 modifier =
                                                     Modifier
-                                                        .clip(RoundedCornerShape(50))
+                                                        .clip(PillGlassShape)
                                                         .background(Color.Black.copy(alpha = 0.72f))
                                                         .border(
                                                             width = 1.dp,
                                                             color = Color.White.copy(alpha = 0.28f),
-                                                            shape = RoundedCornerShape(50),
+                                                            shape = PillGlassShape,
                                                         )
                                                         .padding(horizontal = 14.dp, vertical = 6.dp),
                                             ) {
@@ -1307,7 +1319,7 @@ fun NowPlayingContentSpotify(
                                     }
 
                                     androidx.compose.animation.AnimatedVisibility(
-                                        visible = state.screenData.isVideo && state.shouldShowVideo,
+                                        visible = showVideoPlayer,
                                         modifier = Modifier.align(Alignment.Center),
                                     ) {
                                         var internalShowSubtitle by rememberSaveable {
@@ -1454,10 +1466,11 @@ fun NowPlayingContentSpotify(
                                         }
                                     }
                                 } else if (pageTrack != null) {
-                                    val staticThumb =
+                                    val staticThumb = remember(pageTrack) {
                                         pageTrack.thumbnails
                                             ?.maxByOrNull { (it.width ?: 0) * (it.height ?: 0) }
                                             ?.url
+                                    }
                                     val palettePageScope = rememberCoroutineScope()
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -1473,23 +1486,24 @@ fun NowPlayingContentSpotify(
                                                 ),
                                     ) {
                                         AsyncImage(
-                                            model =
+                                            model = remember(staticThumb) {
                                                 ImageRequest
-                                                    .Builder(LocalPlatformContext.current)
+                                                    .Builder(platformContext)
                                                     .data(staticThumb)
-                                                    .size(1080, 1080)
+                                                    .size(560, 560)
                                                     .memoryCachePolicy(CachePolicy.ENABLED)
                                                     .diskCacheKey(staticThumb)
-                                                    .crossfade(300)
-                                                    .build(),
+                                                    .crossfade(250)
+                                                    .build()
+                                            },
                                             contentDescription = pageTrack.title,
                                             contentScale = ContentScale.Crop,
                                             placeholder = rememberHolderPainter(),
                                             error = rememberHolderPainter(),
-                                            onSuccess = { state ->
+                                            onSuccess = { imgState ->
                                                 palettePageScope.launch {
                                                     pagePaletteState.generate(
-                                                        state.result.image.toImageBitmap(),
+                                                        imgState.result.image.toImageBitmap(),
                                                     )
                                                 }
                                             },
@@ -1513,13 +1527,8 @@ fun NowPlayingContentSpotify(
                             .fillMaxWidth()
                             .align(Alignment.TopCenter)
                             .onGloballyPositioned {
-                                topAppBarHeightDp =
-                                    with(localDensity) {
-                                        it.size.height
-                                            .toDp()
-                                            .value
-                                            .toInt()
-                                    }
+                                val h = with(localDensity) { it.size.height.toDp().value.toInt() }
+                                if (topAppBarHeightDp != h) topAppBarHeightDp = h
                             }.padding(
                                 top = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() },
                             ),
@@ -1552,7 +1561,7 @@ fun NowPlayingContentSpotify(
                                         .basicMarquee(
                                             iterations = Int.MAX_VALUE,
                                             animationMode = MarqueeAnimationMode.Immediately,
-                                        ).focusable(),
+                                        ),
                             )
                         }
                     },
@@ -1609,13 +1618,8 @@ fun NowPlayingContentSpotify(
                                         .fillMaxWidth()
                                         .padding(horizontal = 24.dp)
                                         .onGloballyPositioned { coords ->
-                                            middleLayoutHeightDp =
-                                                with(localDensity) {
-                                                    coords.size.height
-                                                        .toDp()
-                                                        .value
-                                                        .toInt()
-                                                }
+                                            val h = with(localDensity) { coords.size.height.toDp().value.toInt() }
+                                            if (middleLayoutHeightDp != h) middleLayoutHeightDp = h
                                         }.aspectRatio(1f),
                             )
 
@@ -1632,13 +1636,18 @@ fun NowPlayingContentSpotify(
                                 val originalLyrics = state.screenData.lyricsData?.lyrics
                                 val translatedLyrics = state.screenData.lyricsData?.translatedLyrics?.first
 
-                                val hasSyncedLyrics =
-                                    originalLyrics != null &&
-                                        originalLyrics.syncType != null &&
-                                        originalLyrics.syncType != "UNSYNCED" &&
-                                        originalLyrics.lines != null
+                                val currentLyricLineText = remember(
+                                    originalLyrics,
+                                    translatedLyrics,
+                                    state.screenData.canvasData,
+                                    state.currentLyricLineIndex,
+                                ) {
+                                    val hasSyncedLyrics =
+                                        originalLyrics != null &&
+                                            originalLyrics.syncType != null &&
+                                            originalLyrics.syncType != "UNSYNCED" &&
+                                            originalLyrics.lines != null
 
-                                val currentLyricLineText =
                                     if (!hasSyncedLyrics ||
                                         state.screenData.canvasData != null ||
                                         state.currentLyricLineIndex < 0
@@ -1665,10 +1674,11 @@ fun NowPlayingContentSpotify(
                                             originalLine.orEmpty()
                                         }
                                     }
+                                }
 
                                 Crossfade(
                                     targetState = currentLyricLineText,
-                                    animationSpec = tween(durationMillis = 300),
+                                    animationSpec = tween(durationMillis = 250),
                                     label = "inlineLyricLine",
                                 ) { lineText ->
                                     if (lineText.isNotBlank()) {
@@ -1677,7 +1687,7 @@ fun NowPlayingContentSpotify(
                                                 Modifier
                                                     .playerLiquidGlass(
                                                         backdrop = playerBackdrop,
-                                                        shape = RoundedCornerShape(50),
+                                                        shape = PillGlassShape,
                                                         hazeState = hazeState,
                                                         isLiquidGlassEnabled = isLiquidGlassEnabled,
                                                     )
@@ -1693,7 +1703,7 @@ fun NowPlayingContentSpotify(
                                                         .basicMarquee(
                                                             iterations = Int.MAX_VALUE,
                                                             animationMode = MarqueeAnimationMode.Immediately,
-                                                        ).focusable(),
+                                                        ),
                                             )
                                         }
                                     }
@@ -1705,13 +1715,8 @@ fun NowPlayingContentSpotify(
                                     Modifier
                                         .graphicsLayer { alpha = state.controlLayoutAlpha }
                                         .onGloballyPositioned {
-                                            infoLayoutHeightDp =
-                                                with(localDensity) {
-                                                    it.size.height
-                                                        .toDp()
-                                                        .value
-                                                        .toInt()
-                                                }
+                                            val h = with(localDensity) { it.size.height.toDp().value.toInt() }
+                                            if (infoLayoutHeightDp != h) infoLayoutHeightDp = h
                                         },
                                 ) {
                                     NowPlayingTrackInfoRow(
@@ -1721,7 +1726,6 @@ fun NowPlayingContentSpotify(
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    val glassPodShape = RoundedCornerShape(26.dp)
                                     Box(
                                         modifier =
                                             Modifier
@@ -1729,7 +1733,7 @@ fun NowPlayingContentSpotify(
                                                 .fillMaxWidth()
                                                 .playerLiquidGlass(
                                                     backdrop = playerBackdrop,
-                                                    shape = glassPodShape,
+                                                    shape = DefaultGlassShape,
                                                     hazeState = hazeState,
                                                     isLiquidGlassEnabled = isLiquidGlassEnabled,
                                                 )
@@ -1842,22 +1846,22 @@ fun NowPlayingContentSpotify(
                                                     modifier = Modifier.weight(1f),
                                                     textAlign = TextAlign.Left,
                                                 )
-                                                val sweepTransition = rememberInfiniteTransition(label = "nowPlayingCrossfadeSweep")
-                                                val crossfadeSweep by sweepTransition.animateFloat(
-                                                    initialValue = 0f,
-                                                    targetValue = 1f,
-                                                    animationSpec =
-                                                        infiniteRepeatable(
-                                                            animation = tween(3200, easing = LinearEasing),
-                                                            repeatMode = RepeatMode.Restart,
-                                                        ),
-                                                    label = "nowPlayingSweepHead",
-                                                )
                                                 AnimatedVisibility(
                                                     enter = fadeIn(),
                                                     exit = fadeOut(),
                                                     visible = state.timelineState.isCrossfading,
                                                 ) {
+                                                    val sweepTransition = rememberInfiniteTransition(label = "nowPlayingCrossfadeSweep")
+                                                    val crossfadeSweep by sweepTransition.animateFloat(
+                                                        initialValue = 0f,
+                                                        targetValue = 1f,
+                                                        animationSpec =
+                                                            infiniteRepeatable(
+                                                                animation = tween(3200, easing = LinearEasing),
+                                                                repeatMode = RepeatMode.Restart,
+                                                            ),
+                                                        label = "nowPlayingSweepHead",
+                                                    )
                                                     val shimmerSpan = 140f
                                                     val shimmerHead = crossfadeSweep * (shimmerSpan * 3f) - shimmerSpan
                                                     val labelColor = typo().bodyMedium.color
@@ -2053,7 +2057,7 @@ fun NowPlayingContentSpotify(
                                                                     .basicMarquee(
                                                                         iterations = Int.MAX_VALUE,
                                                                         animationMode = MarqueeAnimationMode.Immediately,
-                                                                    ).focusable(),
+                                                                    ),
                                                             text = lineText,
                                                             style = typo().bodyMedium,
                                                             color = Color.White,
@@ -2077,7 +2081,7 @@ fun NowPlayingContentSpotify(
                                                                         .basicMarquee(
                                                                             iterations = Int.MAX_VALUE,
                                                                             animationMode = MarqueeAnimationMode.Immediately,
-                                                                        ).focusable(),
+                                                                        ),
                                                                 text = translatedLineText,
                                                                 style = typo().bodyMedium,
                                                                 color = Color.Yellow,
@@ -2103,14 +2107,13 @@ fun NowPlayingContentSpotify(
                             visible = state.screenData.lyricsData != null,
                             modifier = Modifier.padding(top = 16.dp),
                         ) {
-                            val lyricsCardShape = RoundedCornerShape(20.dp)
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
                                         .playerLiquidGlass(
                                             backdrop = playerBackdrop,
-                                            shape = lyricsCardShape,
+                                            shape = CardGlassShape,
                                             hazeState = hazeState,
                                             isLiquidGlassEnabled = isLiquidGlassEnabled,
                                         ),
@@ -2225,14 +2228,13 @@ fun NowPlayingContentSpotify(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         AnimatedVisibility(visible = state.screenData.songInfoData != null) {
-                            val artistCardShape = RoundedCornerShape(20.dp)
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
                                         .playerLiquidGlass(
                                             backdrop = playerBackdrop,
-                                            shape = artistCardShape,
+                                            shape = CardGlassShape,
                                             hazeState = hazeState,
                                             isLiquidGlassEnabled = isLiquidGlassEnabled,
                                         )
@@ -2247,14 +2249,16 @@ fun NowPlayingContentSpotify(
                                     ) {
                                         val thumb = state.screenData.songInfoData?.authorThumbnail
                                         AsyncImage(
-                                            model =
+                                            model = remember(thumb) {
                                                 ImageRequest
-                                                    .Builder(LocalPlatformContext.current)
+                                                    .Builder(platformContext)
                                                     .data(thumb)
+                                                    .size(560, 560)
                                                     .diskCachePolicy(CachePolicy.ENABLED)
                                                     .diskCacheKey(thumb)
-                                                    .crossfade(550)
-                                                    .build(),
+                                                    .crossfade(350)
+                                                    .build()
+                                            },
                                             placeholder = rememberHolderPainter(isVideo = true),
                                             error = rememberHolderPainter(isVideo = true),
                                             contentDescription = null,
@@ -2308,14 +2312,13 @@ fun NowPlayingContentSpotify(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         AnimatedVisibility(visible = state.screenData.songInfoData != null) {
-                            val metaCardShape = RoundedCornerShape(20.dp)
                             Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
                                         .playerLiquidGlass(
                                             backdrop = playerBackdrop,
-                                            shape = metaCardShape,
+                                            shape = CardGlassShape,
                                             hazeState = hazeState,
                                             isLiquidGlassEnabled = isLiquidGlassEnabled,
                                         ),
@@ -2397,7 +2400,6 @@ fun NowPlayingContentSpotify(
             enter = fadeIn() + slideInVertically(),
             exit = fadeOut() + slideOutVertically(),
         ) {
-            val toolbarShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
             Box(
                 modifier =
                     Modifier
@@ -2405,7 +2407,7 @@ fun NowPlayingContentSpotify(
                         .wrapContentHeight()
                         .playerLiquidGlass(
                             backdrop = playerBackdrop,
-                            shape = toolbarShape,
+                            shape = ToolbarGlassShape,
                             hazeState = hazeState,
                             isLiquidGlassEnabled = isLiquidGlassEnabled,
                         ),
@@ -2440,7 +2442,7 @@ fun NowPlayingContentSpotify(
                                             .basicMarquee(
                                                 iterations = Int.MAX_VALUE,
                                                 animationMode = MarqueeAnimationMode.Immediately,
-                                            ).focusable(),
+                                            ),
                                 )
                                 LazyRow(verticalAlignment = Alignment.CenterVertically) {
                                     item {
@@ -2467,7 +2469,7 @@ fun NowPlayingContentSpotify(
                                                     .basicMarquee(
                                                         iterations = Int.MAX_VALUE,
                                                         animationMode = MarqueeAnimationMode.Immediately,
-                                                    ).focusable()
+                                                    )
                                                     .clickable { actions.onNavigateToArtist() },
                                         )
                                     }
@@ -2553,26 +2555,25 @@ private fun SongVideoSwitchPill(
     onSelectMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pillShape = RoundedCornerShape(50)
     Row(
         modifier =
             modifier
                 .playerLiquidGlass(
                     backdrop = backdrop,
-                    shape = pillShape,
+                    shape = PillGlassShape,
                     hazeState = hazeState,
                     isLiquidGlassEnabled = isLiquidGlassEnabled,
                 )
                 .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val modes = listOf("Song" to false, "Video" to true)
+        val modes = remember { listOf("Song" to false, "Video" to true) }
         modes.forEach { (label, isVideoMode) ->
             val selected = isVideoSelected == isVideoMode
             Box(
                 modifier =
                     Modifier
-                        .clip(pillShape)
+                        .clip(PillGlassShape)
                         .background(
                             if (selected) Color.White else Color.Transparent,
                         )
@@ -2604,6 +2605,7 @@ private fun NowPlayingTrackInfoRow(
     state: NowPlayingContentState,
     actions: NowPlayingContentActions,
 ) {
+    val platformContext = LocalPlatformContext.current
     Row(
         modifier =
             Modifier
@@ -2612,15 +2614,18 @@ private fun NowPlayingTrackInfoRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AnimatedVisibility(state.screenData.canvasData != null) {
+            val thumbUrl = state.screenData.thumbnailURL
             AsyncImage(
-                model =
+                model = remember(thumbUrl) {
                     ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(state.screenData.thumbnailURL)
+                        .Builder(platformContext)
+                        .data(thumbUrl)
+                        .size(160, 160)
                         .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(state.screenData.thumbnailURL + "BIGGER")
+                        .diskCacheKey(thumbUrl + "MINI")
                         .crossfade(true)
-                        .build(),
+                        .build()
+                },
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = null,
@@ -2648,7 +2653,7 @@ private fun NowPlayingTrackInfoRow(
                         .basicMarquee(
                             iterations = Int.MAX_VALUE,
                             animationMode = MarqueeAnimationMode.Immediately,
-                        ).focusable(),
+                        ),
             )
             Spacer(modifier = Modifier.height(3.dp))
             LazyRow(
@@ -2679,7 +2684,7 @@ private fun NowPlayingTrackInfoRow(
                                 .basicMarquee(
                                     iterations = Int.MAX_VALUE,
                                     animationMode = MarqueeAnimationMode.Immediately,
-                                ).focusable()
+                                )
                                 .clickable { actions.onNavigateToArtist() },
                     )
                 }

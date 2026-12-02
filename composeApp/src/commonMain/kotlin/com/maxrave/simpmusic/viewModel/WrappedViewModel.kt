@@ -11,17 +11,22 @@ import com.maxrave.domain.repository.ArtistRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.atTime
 
 /**
- * The whole Wrapped reel for one calendar year, composed once.
+ * The whole Annual Wrapped reel for one calendar year (e.g. 2026, 2027, 2028...).
  */
 class WrappedViewModel(
     private val analyticsRepository: AnalyticsRepository,
@@ -29,9 +34,45 @@ class WrappedViewModel(
     private val artistRepository: ArtistRepository,
     private val albumRepository: AlbumRepository,
 ) : BaseViewModel() {
+    private val currentYear = now().date.year
+
+    private val _selectedYear = MutableStateFlow(currentYear)
+    val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
+
+    private val _availableYears = MutableStateFlow(listOf(currentYear))
+    val availableYears: StateFlow<List<Int>> = _availableYears.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val discoveredYears = mutableListOf<Int>()
+            for (y in currentYear downTo (currentYear - 10).coerceAtLeast(2024)) {
+                val (s, e) = yearRange(y)
+                val stats = runCatching { analyticsRepository.getPeriodStats(s, e) }.getOrNull()
+                if (y == currentYear || (stats != null && !stats.isEmpty)) {
+                    discoveredYears.add(y)
+                }
+            }
+            if (discoveredYears.isNotEmpty()) {
+                _availableYears.value = discoveredYears
+            }
+        }
+    }
+
+    fun selectYear(year: Int) {
+        if (_selectedYear.value != year) {
+            _selectedYear.value = year
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<WrappedUiState> =
-        flow { emit(composeYear(now().date.year)) }
-            .stateIn(viewModelScope, SharingStarted.Lazily, WrappedUiState.Loading)
+        _selectedYear
+            .flatMapLatest { year ->
+                flow {
+                    emit(WrappedUiState.Loading)
+                    emit(composeYear(year))
+                }
+            }.stateIn(viewModelScope, SharingStarted.Lazily, WrappedUiState.Loading)
 
     private suspend fun composeYear(year: Int): WrappedUiState {
         val (start, end) = yearRange(year)

@@ -1,7 +1,7 @@
 [versions]
 # App version
-version-name = "3.0.0"
-version-code = "32"
+version-name = "3.2.2"
+version-code = "36"
 
 android = "9.2.1"
 kotlin = "2.4.10"
@@ -16,7 +16,7 @@ core-ktx = "1.19.0"
 appcompat = "1.8.0"
 work = "2.11.2"
 startup-runtime = "1.2.0"
-media3 = "1.11.0"
+media3 = "1.11.1"
 play-services-cast-framework = "22.3.1"
 mediarouter = "1.8.1"
 car-app = "1.9.0-alpha01"

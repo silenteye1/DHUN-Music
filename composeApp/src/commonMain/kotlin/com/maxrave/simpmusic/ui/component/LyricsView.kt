@@ -20,6 +20,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -75,7 +76,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -87,11 +87,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -100,6 +102,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.maxrave.domain.data.model.lyrics.RomanizationLanguage
+import com.maxrave.domain.data.model.metadata.Line
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.LyricsRomanizerRepository
@@ -125,6 +128,7 @@ import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -181,8 +185,24 @@ private data class TimedLineIndex(
     val startTimeMs: Long,
 )
 
+private fun parseLineStartMs(line: Line, isRichSync: Boolean): Long? {
+    val raw = line.startTimeMs.trim()
+    val directMs = raw.toLongOrNull()
+        ?: raw.toDoubleOrNull()?.let { d -> if (d < 1000.0 && raw.contains('.')) (d * 1000.0).toLong() else d.toLong() }
+        ?: parseTimestampToMilliseconds(raw).toLong().takeIf { it > 0L || raw.startsWith("00:00") || raw.startsWith("0:00") }
+
+    if (isRichSync) {
+        val parsed = parseRichSyncWords(line.words, line.startTimeMs, line.endTimeMs)
+        val firstWordStart = parsed?.words?.firstOrNull()?.startTimeMs
+        if (firstWordStart != null && firstWordStart >= 0L) {
+            return firstWordStart
+        }
+    }
+    return directMs
+}
+
 private fun List<TimedLineIndex>.activeIndexAt(nowMs: Long): Int {
-    if (isEmpty()) return -1
+    if (isEmpty() || nowMs < 0L) return -1
     if (nowMs < first().startTimeMs) return -1
     var lo = 0
     var hi = size - 1
@@ -200,18 +220,17 @@ private fun List<TimedLineIndex>.activeIndexAt(nowMs: Long): Int {
 }
 
 private fun buildSyncedTranslatedWordsByLineIndex(
-    originalLines: List<com.maxrave.domain.data.model.metadata.Line>,
-    translatedLines: List<com.maxrave.domain.data.model.metadata.Line>,
-    thresholdMs: Long = 1000L,
+    originalLines: List<Line>,
+    translatedLines: List<Line>,
+    isRichSync: Boolean,
+    thresholdMs: Long = 1200L,
 ): Map<Int, String> {
     if (originalLines.isEmpty() || translatedLines.isEmpty()) return emptyMap()
 
     val sortedTranslated =
         translatedLines
             .mapNotNull { line ->
-                val ts = line.startTimeMs.toLongOrNull()
-                    ?: parseTimestampToMilliseconds(line.startTimeMs).toLong().takeIf { it > 0 }
-                    ?: return@mapNotNull null
+                val ts = parseLineStartMs(line, false) ?: return@mapNotNull null
                 ts to line.words
             }.sortedBy { it.first }
 
@@ -222,9 +241,7 @@ private fun buildSyncedTranslatedWordsByLineIndex(
     val sortedOriginal =
         originalLines
             .mapIndexedNotNull { index, line ->
-                val ts = line.startTimeMs.toLongOrNull()
-                    ?: parseTimestampToMilliseconds(line.startTimeMs).toLong().takeIf { it > 0 }
-                    ?: return@mapIndexedNotNull null
+                val ts = parseLineStartMs(line, isRichSync) ?: return@mapIndexedNotNull null
                 OriginalEntry(index, ts)
             }.sortedBy { it.ts }
 
@@ -238,22 +255,18 @@ private fun buildSyncedTranslatedWordsByLineIndex(
         }
         val candA = sortedTranslated[j]
         val diffA = abs(candA.first - orig.ts)
-        var bestTs = candA.first
         var bestWords = candA.second
         var bestDiff = diffA
         if (j + 1 < sortedTranslated.size) {
             val candB = sortedTranslated[j + 1]
             val diffB = abs(candB.first - orig.ts)
             if (diffB < bestDiff) {
-                bestTs = candB.first
                 bestWords = candB.second
                 bestDiff = diffB
             }
         }
         if (bestDiff < thresholdMs) {
             result[orig.index] = bestWords
-            @Suppress("UNUSED_VARIABLE")
-            val _bt = bestTs
         }
     }
     return result
@@ -287,14 +300,15 @@ fun LyricsView(
             AppleMusicLyricLineHeight.toPx() + AppleMusicLyricGap.toPx()
         }
 
+    val isRichSync = lyricsData.lyrics.syncType == "RICH_SYNCED"
+
     val timedLineIndexes =
-        remember(lyricsData.lyrics.lines) {
+        remember(lyricsData.lyrics.lines, isRichSync) {
             val timed =
                 lyricsData.lyrics.lines
                     .orEmpty()
                     .mapIndexedNotNull { index, line ->
-                        val parsed = line.startTimeMs.toLongOrNull()
-                            ?: parseTimestampToMilliseconds(line.startTimeMs).toLong().takeIf { it > 0 }
+                        val parsed = parseLineStartMs(line, isRichSync)
                         parsed?.let { TimedLineIndex(index, it) }
                     }
             if (timed.distinctBy { it.startTimeMs }.size <= 1) {
@@ -307,7 +321,7 @@ fun LyricsView(
     val currentLineIndex by remember(timedLineIndexes, current.current) {
         derivedStateOf {
             val now = current.current
-            if (now <= 0L) -1 else timedLineIndexes.activeIndexAt(now)
+            if (now < 0L) -1 else timedLineIndexes.activeIndexAt(now)
         }
     }
 
@@ -317,16 +331,18 @@ fun LyricsView(
         remember(
             lyricsData.lyrics.lines,
             lyricsData.translatedLyrics?.first?.lines,
+            isRichSync,
         ) {
             buildSyncedTranslatedWordsByLineIndex(
                 originalLines = lyricsData.lyrics.lines.orEmpty(),
                 translatedLines = lyricsData.translatedLyrics?.first?.lines.orEmpty(),
-                thresholdMs = 1000L,
+                isRichSync = isRichSync,
+                thresholdMs = 1200L,
             )
         }
 
-    LaunchedEffect(currentLineIndex, lyricsData.lyrics.syncType, appleStyle) {
-        if (currentLineIndex > -1 &&
+    LaunchedEffect(currentLineIndex, lyricsData.lyrics.syncType, appleStyle, isDragging) {
+        if (!isDragging && currentLineIndex > -1 &&
             (lyricsData.lyrics.syncType == "LINE_SYNCED" || lyricsData.lyrics.syncType == "RICH_SYNCED")
         ) {
             if (appleStyle) {
@@ -372,8 +388,7 @@ fun LyricsView(
                         }
 
                     val triggerSeek: () -> Unit = {
-                        val parsedMs = line.startTimeMs.toLongOrNull()
-                            ?: parseTimestampToMilliseconds(line.startTimeMs).toLong()
+                        val parsedMs = parseLineStartMs(line, isRichSync) ?: 0L
                         if (timeLine.value.total > 0L && parsedMs >= 0L) {
                             val progress = (parsedMs.toFloat() * 100f / timeLine.value.total.toFloat()).coerceIn(0f, 100f)
                             onLineClick(progress)
@@ -671,9 +686,6 @@ fun RichSyncLyricsLineItem(
     }
 }
 
-/**
- * Apple Music Syllable/Word-Level Smooth Wipe Karaoke Renderer
- */
 @Composable
 private fun AnimatedWord(
     word: String,
@@ -743,14 +755,12 @@ private fun AnimatedWord(
                 translationY = if (isActive) -eased * EMP_RISE_EM * amount * fontPx else 0f
             },
     ) {
-        // Base Inactive/Pending Text
         Text(
             text = word,
             style = style,
             color = restingColor,
         )
 
-        // Active Lit-up Text with Continuous Gradient Wipe Mask
         if (wordProgress > 0f) {
             Box(
                 modifier = Modifier
@@ -802,6 +812,7 @@ fun FullscreenLyricsSheet(
     val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
     val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val lyricsOffsetMs by sharedViewModel.lyricsSyncOffsetMs.collectAsStateWithLifecycle()
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -896,14 +907,14 @@ fun FullscreenLyricsSheet(
     var showInfoBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showShareLyricsSheet by rememberSaveable { mutableStateOf(false) }
 
-    val shareTimedLineIndexes = remember(screenDataState.lyricsData?.lyrics?.lines) {
+    val isRichSync = screenDataState.lyricsData?.lyrics?.syncType == "RICH_SYNCED"
+    val shareTimedLineIndexes = remember(screenDataState.lyricsData?.lyrics?.lines, isRichSync) {
         screenDataState.lyricsData
             ?.lyrics
             ?.lines
             .orEmpty()
             .mapIndexedNotNull { index, line ->
-                val parsed = line.startTimeMs.toLongOrNull()
-                    ?: parseTimestampToMilliseconds(line.startTimeMs).toLong().takeIf { it > 0 }
+                val parsed = parseLineStartMs(line, isRichSync)
                 parsed?.let { TimedLineIndex(index, it) }
             }.sortedBy { it.startTimeMs }
     }
@@ -1066,6 +1077,67 @@ fun FullscreenLyricsSheet(
 
                     IconButton(onClick = { showNowPlayingSheet = true }) {
                         Icon(imageVector = SimpIcons.MoreVert, contentDescription = "", tint = Color.White)
+                    }
+                }
+
+                // Per-Song Sync Fine-Tune Pill (-0.5s / Reset / +0.5s)
+                if (screenDataState.lyricsData != null &&
+                    (screenDataState.lyricsData?.lyrics?.syncType == "LINE_SYNCED" ||
+                        screenDataState.lyricsData?.lyrics?.syncType == "RICH_SYNCED")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 36.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "-0.5s",
+                                style = typo().labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        showControlButtons = true
+                                        sharedViewModel.adjustLyricsSyncOffset(-500L)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                            val offsetSecText = String.format(Locale.US, "%+.1fs", lyricsOffsetMs / 1000.0)
+                            Text(
+                                text = if (lyricsOffsetMs == 0L) "Sync 0.0s" else "Sync $offsetSecText",
+                                style = typo().labelSmall.copy(fontSize = 11.sp),
+                                color = if (lyricsOffsetMs == 0L) Color.White.copy(alpha = 0.75f) else Color.Yellow,
+                                modifier = Modifier
+                                    .clickable {
+                                        showControlButtons = true
+                                        sharedViewModel.resetLyricsSyncOffset()
+                                    }
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
+                            Text(
+                                text = "+0.5s",
+                                style = typo().labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        showControlButtons = true
+                                        sharedViewModel.adjustLyricsSyncOffset(500L)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 

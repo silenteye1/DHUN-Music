@@ -54,7 +54,6 @@ import simpmusic.composeapp.generated.resources.playlist_is_empty
 import simpmusic.composeapp.generated.resources.radio
 import simpmusic.composeapp.generated.resources.radio_not_available
 import simpmusic.composeapp.generated.resources.shuffle
-import simpmusic.composeapp.generated.resources.shuffle_not_available
 import simpmusic.composeapp.generated.resources.synced
 import simpmusic.composeapp.generated.resources.syncing
 import simpmusic.composeapp.generated.resources.view_count
@@ -65,6 +64,7 @@ class PlaylistViewModel(
     private val playlistRepository: PlaylistRepository,
 ) : BaseViewModel() {
     val downloadUtils: DownloadHandler by inject<DownloadHandler>()
+    private val sharedViewModel: SharedViewModel by inject()
     private var _uiState = MutableStateFlow<PlaylistUIState>(Loading)
     val uiState: StateFlow<PlaylistUIState> = _uiState
 
@@ -119,7 +119,7 @@ class PlaylistViewModel(
                                             }
                                             downloadUtils.downloads.collectLatest { downloads ->
                                                 var count = 0
-                                                tracks.forEachIndexed { index, track ->
+                                                tracks.forEachIndexed { _, track ->
                                                     val trackDownloadState = downloads[track.videoId]?.first?.state
                                                     val videoDownloadState =
                                                         downloads[track.videoId]?.second?.state ?: DownloadHandler.State.STATE_COMPLETED
@@ -183,7 +183,6 @@ class PlaylistViewModel(
     fun getData(id: String) {
         resetData()
         viewModelScope.launch {
-            // Check radio
             if (id.isRadioPlaylistId()) {
                 playlistRepository
                     .getRadio(
@@ -215,7 +214,8 @@ class PlaylistViewModel(
                                     )
                                 _tracks.value = data.first.tracks
                                 _continuation.value = data.second
-                                if (data.second.isNullOrEmpty()) _tracksListState.value = ListState.PAGINATION_EXHAUST
+                                _tracksListState.value =
+                                    if (data.second.isNullOrEmpty()) ListState.PAGINATION_EXHAUST else ListState.IDLE
                                 playlistRepository.insertRadioPlaylist(data.first.toPlaylistEntity())
                             }
 
@@ -225,7 +225,6 @@ class PlaylistViewModel(
                         }
                     }
             } else {
-                // This is an online playlist
                 playlistRepository
                     .getPlaylistData(id, getString(Res.string.view_count))
                     .collect { res ->
@@ -255,7 +254,8 @@ class PlaylistViewModel(
                                     )
                                 _tracks.value = data.first.tracks
                                 _continuation.value = data.second
-                                if (data.second.isNullOrEmpty()) _tracksListState.value = ListState.PAGINATION_EXHAUST
+                                _tracksListState.value =
+                                    if (data.second.isNullOrEmpty()) ListState.PAGINATION_EXHAUST else ListState.IDLE
                                 getPlaylistEntity(id = data.first.id, playlistBrowse = data.first)
                             }
 
@@ -431,104 +431,85 @@ class PlaylistViewModel(
         }
     }
 
+    private fun startPlaylistPlayback(
+        data: PlaylistState,
+        loadedList: List<Track>,
+        startIndex: Int,
+        activeContinuation: String?,
+    ) {
+        if (loadedList.isEmpty()) {
+            makeToast(getString(Res.string.playlist_is_empty))
+            return
+        }
+        val safeIndex = startIndex.coerceIn(0, loadedList.lastIndex)
+        val clickedSong = loadedList[safeIndex]
+        val normalizedQueue =
+            loadedList.mapTo(ArrayList(loadedList.size)) { track ->
+                if (track.videoType?.contains("PODCAST", ignoreCase = true) == true ||
+                    track.videoType?.contains("EPISODE", ignoreCase = true) == true ||
+                    (track.durationSeconds ?: 0) >= 1800
+                ) {
+                    track
+                } else {
+                    track.copy(videoType = "MUSIC_VIDEO_TYPE_ATV")
+                }
+            }
+        val normalizedClicked = normalizedQueue[safeIndex]
+
+        setQueueData(
+            QueueData.Data(
+                listTracks = normalizedQueue,
+                firstPlayedTrack = normalizedClicked,
+                playlistId = data.id,
+                playlistName = "${getString(Res.string.playlist)} \"${data.title}\"",
+                playlistType = PlaylistType.PLAYLIST,
+                continuation = activeContinuation,
+            ),
+        )
+        sharedViewModel.loadMediaItemFromTrack(
+            track = normalizedClicked,
+            type = Config.PLAYLIST_CLICK,
+            index = safeIndex,
+        )
+    }
+
     fun onUIEvent(event: PlaylistUIEvent) {
         val data = uiState.value.data ?: return
         when (event) {
             is PlaylistUIEvent.ItemClick -> {
                 val videoId = event.videoId
                 val loadedList = tracks.value
-                val clickedSong = loadedList.first { it.videoId == videoId }
-                val index = loadedList.indexOf(clickedSong)
-                setQueueData(
-                    QueueData.Data(
-                        listTracks = loadedList.toCollection(arrayListOf<Track>()),
-                        firstPlayedTrack = clickedSong,
-                        playlistId = data.id,
-                        playlistName = "${
-                            getString(
-                                Res.string.playlist,
-                            )
-                        } \"${data.title}\"",
-                        playlistType = PlaylistType.PLAYLIST,
-                        continuation = continuation.value,
-                    ),
-                )
-                loadMediaItem(
-                    clickedSong,
-                    Config.PLAYLIST_CLICK,
-                    index,
+                val index = loadedList.indexOfFirst { it.videoId == videoId }
+                if (index < 0) return
+                startPlaylistPlayback(
+                    data = data,
+                    loadedList = loadedList,
+                    startIndex = index,
+                    activeContinuation = continuation.value,
                 )
             }
 
             PlaylistUIEvent.PlayAll -> {
-                val loadedList = tracks.value
-                if (loadedList.isEmpty()) {
-                    makeToast(
-                        getString(Res.string.playlist_is_empty),
-                    )
-                    return
-                }
-                val clickedSong = loadedList.first()
-                setQueueData(
-                    QueueData.Data(
-                        listTracks = loadedList.toCollection(arrayListOf<Track>()),
-                        firstPlayedTrack = clickedSong,
-                        playlistId = data.id,
-                        playlistName = "${
-                            getString(
-                                Res.string.playlist,
-                            )
-                        } \"${data.title}\"",
-                        playlistType = PlaylistType.PLAYLIST,
-                        continuation = continuation.value,
-                    ),
-                )
-                loadMediaItem(
-                    clickedSong,
-                    Config.PLAYLIST_CLICK,
-                    0,
+                startPlaylistPlayback(
+                    data = data,
+                    loadedList = tracks.value,
+                    startIndex = 0,
+                    activeContinuation = continuation.value,
                 )
             }
 
             PlaylistUIEvent.Shuffle -> {
-                val shuffleEndpoint = data.shuffleEndpoint
-                if (shuffleEndpoint == null) {
-                    makeToast(
-                        getString(Res.string.shuffle_not_available),
+                val loadedList = tracks.value
+                if (loadedList.isNotEmpty()) {
+                    val shuffledList = loadedList.shuffled()
+                    startPlaylistPlayback(
+                        data = data,
+                        loadedList = shuffledList,
+                        startIndex = 0,
+                        activeContinuation = null,
                     )
-                    return
                 } else {
-                    viewModelScope.launch {
-                        songRepository.getRadioFromEndpoint(shuffleEndpoint).collectLatest { res ->
-                            val result = res.data
-                            when (res) {
-                                is Resource.Success if (result != null) -> {
-                                    Logger.d(tag, "Shuffle data: ${result.first.size}")
-                                    setQueueData(
-                                        QueueData.Data(
-                                            listTracks = result.first.toCollection(arrayListOf<Track>()),
-                                            firstPlayedTrack = result.first.firstOrNull() ?: return@collectLatest,
-                                            playlistId = shuffleEndpoint.playlistId,
-                                            playlistName = "\"${data.title}\" ${getString(Res.string.shuffle)}",
-                                            playlistType = PlaylistType.RADIO,
-                                            continuation = result.second,
-                                        ),
-                                    )
-                                    loadMediaItem(
-                                        result.first.firstOrNull() ?: return@collectLatest,
-                                        Config.RADIO_CLICK,
-                                        0,
-                                    )
-                                }
-
-                                else -> {
-                                    makeToast(
-                                        res.message ?: getString(Res.string.error),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    makeToast(getString(Res.string.playlist_is_empty))
                 }
             }
 
@@ -678,8 +659,6 @@ class PlaylistViewModel(
                 }
         }
     }
-
-    // --- New YouTube Playlist Management Implementations ---
 
     fun deletePlaylist(
         id: String,

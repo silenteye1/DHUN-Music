@@ -66,12 +66,6 @@ android {
                 )
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        ndk {
-            abiFilters.add("x86_64")
-            abiFilters.add("armeabi-v7a")
-            abiFilters.add("arm64-v8a")
-        }
     }
 
     bundle {
@@ -84,6 +78,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            isCrunchPngs = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -100,6 +95,8 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            isShrinkResources = false
+            isCrunchPngs = false
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
         }
@@ -134,11 +131,23 @@ android {
                 "META-INF/*.kotlin_module",
             )
         resources {
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
-            excludes += "META-INF/*.md"
-            excludes += "com/atilika/kuromoji/ipadic/*.bin"
+            excludes +=
+                listOf(
+                    "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                    "META-INF/*.md",
+                    "META-INF/*.properties",
+                    "META-INF/AL2.0",
+                    "META-INF/LGPL2.1",
+                    "DebugProbesKt.bin",
+                    "kotlin-tooling-metadata.json",
+                    "com/atilika/kuromoji/ipadic/*.bin",
+                )
         }
     }
+}
+
+composeCompiler {
+    includeSourceInformation = false
 }
 
 dependencies {
