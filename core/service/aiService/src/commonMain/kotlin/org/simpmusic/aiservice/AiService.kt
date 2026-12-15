@@ -4,6 +4,7 @@ import com.maxrave.domain.data.model.metadata.Line
 import com.maxrave.domain.data.model.metadata.Lyrics
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -82,46 +83,86 @@ class AiService(
             $inputJson
         """.trimIndent()
 
-        val requestBody = buildJsonObject {
-            putJsonArray("contents") {
-                add(
-                    buildJsonObject {
-                        putJsonArray("parts") {
-                            add(
-                                buildJsonObject {
-                                    put("text", prompt)
-                                }
-                            )
-                        }
+        val rawText =
+            if (aiHost == AIHost.KILO) {
+                val kiloRequestBody = buildJsonObject {
+                    put("model", customModelId?.takeIf { it.isNotBlank() } ?: "kilo-free")
+                    put("temperature", 0.1)
+                    putJsonArray("messages") {
+                        add(
+                            buildJsonObject {
+                                put("role", "user")
+                                put("content", prompt)
+                            },
+                        )
                     }
-                )
+                }
+
+                val response = httpClient.post("https://api.kilo.ai/api/gateway/chat/completions") {
+                    contentType(ContentType.Application.Json)
+                    header("HTTP-Referer", "https://simpmusic.org")
+                    header("X-Title", "Dhun Music")
+                    setBody(kiloRequestBody.toString())
+                }
+
+                val responseBody = response.bodyAsText()
+                if (response.status.value !in 200..299) {
+                    throw IllegalStateException("Kilo AI Error [${response.status.value}]: $responseBody")
+                }
+
+                val parsedResponse = json.parseToJsonElement(responseBody).jsonObject
+                parsedResponse["choices"]
+                    ?.jsonArray
+                    ?.firstOrNull()
+                    ?.jsonObject
+                    ?.get("message")
+                    ?.jsonObject
+                    ?.get("content")
+                    ?.jsonPrimitive
+                    ?.content
+                    ?: throw IllegalStateException("Kilo API Response text empty: $responseBody")
+            } else {
+                val requestBody = buildJsonObject {
+                    putJsonArray("contents") {
+                        add(
+                            buildJsonObject {
+                                putJsonArray("parts") {
+                                    add(
+                                        buildJsonObject {
+                                            put("text", prompt)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    putJsonObject("generationConfig") {
+                        put("response_mime_type", "application/json")
+                        put("temperature", 0.1)
+                    }
+                }
+
+                val cleanKey = apiKey.trim()
+                val endpointUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$cleanKey"
+
+                val response = httpClient.post(endpointUrl) {
+                    contentType(ContentType.Application.Json)
+                    setBody(requestBody.toString())
+                }
+
+                val responseBody = response.bodyAsText()
+
+                if (response.status.value !in 200..299) {
+                    throw IllegalStateException("Gemini API Error [${response.status.value}]: $responseBody")
+                }
+
+                val parsedResponse = json.parseToJsonElement(responseBody).jsonObject
+                val candidates = parsedResponse["candidates"]?.jsonArray
+                val candidate = candidates?.firstOrNull()?.jsonObject
+                val parts = candidate?.get("content")?.jsonObject?.get("parts")?.jsonArray
+                parts?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.content
+                    ?: throw IllegalStateException("API Response text empty: $responseBody")
             }
-            putJsonObject("generationConfig") {
-                put("response_mime_type", "application/json")
-                put("temperature", 0.1)
-            }
-        }
-
-        val cleanKey = apiKey.trim()
-        val endpointUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$cleanKey"
-
-        val response = httpClient.post(endpointUrl) {
-            contentType(ContentType.Application.Json)
-            setBody(requestBody.toString())
-        }
-
-        val responseBody = response.bodyAsText()
-
-        if (response.status.value !in 200..299) {
-            throw IllegalStateException("Gemini API Error [${response.status.value}]: $responseBody")
-        }
-
-        val parsedResponse = json.parseToJsonElement(responseBody).jsonObject
-        val candidates = parsedResponse["candidates"]?.jsonArray
-        val candidate = candidates?.firstOrNull()?.jsonObject
-        val parts = candidate?.get("content")?.jsonObject?.get("parts")?.jsonArray
-        val rawText = parts?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.content
-            ?: throw IllegalStateException("API Response text empty: $responseBody")
 
         val cleanedJson = rawText
             .replace("```json", "")
@@ -171,4 +212,5 @@ enum class AIHost {
     GEMINI,
     OPENAI,
     CUSTOM_OPENAI,
+    KILO,
 }

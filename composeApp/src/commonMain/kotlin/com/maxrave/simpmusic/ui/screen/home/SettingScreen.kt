@@ -1635,6 +1635,7 @@ fun SettingScreen(
                         title = stringResource(Res.string.ai_provider),
                         subtitle =
                             when (aiProvider) {
+                                DataStoreManager.AI_PROVIDER_KILO -> "Kilo (free, no API key)"
                                 DataStoreManager.AI_PROVIDER_OPENAI -> stringResource(Res.string.openai)
                                 DataStoreManager.AI_PROVIDER_GEMINI -> stringResource(Res.string.gemini)
                                 DataStoreManager.AI_PROVIDER_CUSTOM_OPENAI -> stringResource(Res.string.openai_api_compatible)
@@ -1648,6 +1649,7 @@ fun SettingScreen(
                                         SettingAlertState.SelectData(
                                             listSelect =
                                                 listOf(
+                                                    (aiProvider == DataStoreManager.AI_PROVIDER_KILO) to "Kilo (free, no API key)",
                                                     (aiProvider == DataStoreManager.AI_PROVIDER_OPENAI) to runBlocking { getString(Res.string.openai) },
                                                     (aiProvider == DataStoreManager.AI_PROVIDER_GEMINI) to runBlocking { getString(Res.string.gemini) },
                                                     (aiProvider == DataStoreManager.AI_PROVIDER_CUSTOM_OPENAI) to runBlocking { getString(Res.string.openai_api_compatible) },
@@ -1657,6 +1659,7 @@ fun SettingScreen(
                                         runBlocking { getString(Res.string.change) } to { state ->
                                             viewModel.setAIProvider(
                                                 when (state.selectOne?.getSelected()) {
+                                                    "Kilo (free, no API key)" -> DataStoreManager.AI_PROVIDER_KILO
                                                     runBlocking { getString(Res.string.openai) } -> DataStoreManager.AI_PROVIDER_OPENAI
                                                     runBlocking { getString(Res.string.gemini) } -> DataStoreManager.AI_PROVIDER_GEMINI
                                                     runBlocking { getString(Res.string.openai_api_compatible) } -> DataStoreManager.AI_PROVIDER_CUSTOM_OPENAI
@@ -1669,29 +1672,31 @@ fun SettingScreen(
                             )
                         },
                     )
-                    SettingItem(
-                        title = stringResource(Res.string.ai_api_key),
-                        subtitle = if (isHasApiKey) "XXXXXXXXXX" else "N/A",
-                        onClick = {
-                            viewModel.setAlertData(
-                                SettingAlertState(
-                                    title = runBlocking { getString(Res.string.ai_api_key) },
-                                    textField =
-                                        SettingAlertState.TextFieldData(
-                                            label = runBlocking { getString(Res.string.ai_api_key) },
-                                            value = "",
-                                            verifyCodeBlock = { (it.isNotEmpty()) to runBlocking { getString(Res.string.invalid_api_key) } },
-                                        ),
-                                    message = "",
-                                    confirm =
-                                        runBlocking { getString(Res.string.set) } to { state ->
-                                            viewModel.setAIApiKey(state.textField?.value ?: "")
-                                        },
-                                    dismiss = runBlocking { getString(Res.string.cancel) },
-                                ),
-                            )
-                        },
-                    )
+                    if (aiProvider != DataStoreManager.AI_PROVIDER_KILO) {
+                        SettingItem(
+                            title = stringResource(Res.string.ai_api_key),
+                            subtitle = if (isHasApiKey) "XXXXXXXXXX" else "N/A",
+                            onClick = {
+                                viewModel.setAlertData(
+                                    SettingAlertState(
+                                        title = runBlocking { getString(Res.string.ai_api_key) },
+                                        textField =
+                                            SettingAlertState.TextFieldData(
+                                                label = runBlocking { getString(Res.string.ai_api_key) },
+                                                value = "",
+                                                verifyCodeBlock = { (it.isNotEmpty()) to runBlocking { getString(Res.string.invalid_api_key) } },
+                                            ),
+                                        message = "",
+                                        confirm =
+                                            runBlocking { getString(Res.string.set) } to { state ->
+                                                viewModel.setAIApiKey(state.textField?.value ?: "")
+                                            },
+                                        dismiss = runBlocking { getString(Res.string.cancel) },
+                                    ),
+                                )
+                            },
+                        )
+                    }
                     SettingItem(
                         title = stringResource(Res.string.custom_ai_model_id),
                         subtitle = customModelId.ifEmpty { stringResource(Res.string.default_models) },
@@ -1719,7 +1724,7 @@ fun SettingScreen(
                         title = stringResource(Res.string.use_ai_translation),
                         subtitle = stringResource(Res.string.use_ai_translation_description),
                         switch = (useAITranslation to { viewModel.setAITranslation(it) }),
-                        isEnable = isHasApiKey,
+                        isEnable = isHasApiKey || aiProvider == DataStoreManager.AI_PROVIDER_KILO,
                     )
                     SettingItem(
                         title = stringResource(Res.string.help_build_lyrics_database),

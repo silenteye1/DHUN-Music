@@ -79,6 +79,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -134,15 +136,14 @@ import com.maxrave.simpmusic.ui.component.RippleIconButton
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.History
-import com.maxrave.simpmusic.ui.icon.Notifications
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.Settings
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
-import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.RecentlySongsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
@@ -206,6 +207,34 @@ import simpmusic.composeapp.generated.resources.welcome_back
 import simpmusic.composeapp.generated.resources.what_is_best_choice_today
 import simpmusic.composeapp.generated.resources.workout
 import java.io.File
+
+private val AnalyticsIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Analytics",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(5f, 13f)
+            horizontalLineTo(8f)
+            verticalLineTo(19f)
+            horizontalLineTo(5f)
+            close()
+            moveTo(10.5f, 5f)
+            horizontalLineTo(13.5f)
+            verticalLineTo(19f)
+            horizontalLineTo(10.5f)
+            close()
+            moveTo(16f, 9f)
+            horizontalLineTo(19f)
+            verticalLineTo(19f)
+            horizontalLineTo(16f)
+            close()
+        }
+    }.build()
+}
 
 private val listOfHomeChip =
     listOf(
@@ -1536,8 +1565,8 @@ fun HomeTopAppBar(navController: NavController) {
             }
         },
         actions = {
-            RippleIconButton(imageVector = SimpIcons.Notifications, tint = Color.White) {
-                navController.navigate(NotificationDestination)
+            RippleIconButton(imageVector = AnalyticsIcon, tint = Color.White) {
+                navController.navigate(AnalyticsDestination)
             }
             RippleIconButton(imageVector = SimpIcons.History, tint = Color.White) {
                 navController.navigate(RecentlySongsDestination)

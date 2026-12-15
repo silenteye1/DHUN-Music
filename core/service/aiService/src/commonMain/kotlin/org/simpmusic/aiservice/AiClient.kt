@@ -32,10 +32,10 @@ class AiClient {
 
     private fun rebuildAiService() {
         aiService =
-            if (apiKey != null) {
+            if (host == AIHost.KILO || !apiKey.isNullOrBlank()) {
                 AiService(
                     aiHost = host,
-                    apiKey = apiKey!!,
+                    apiKey = apiKey ?: "",
                     customModelId = customModelId,
                     customBaseUrl = customBaseUrl,
                     customHeaders = customHeaders,

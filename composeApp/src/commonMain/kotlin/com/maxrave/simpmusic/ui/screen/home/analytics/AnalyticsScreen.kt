@@ -1,7 +1,9 @@
 package com.maxrave.simpmusic.ui.screen.home.analytics
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -43,18 +47,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
-import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
-import simpmusic.composeapp.generated.resources.analytics_avg_per_day
-import simpmusic.composeapp.generated.resources.analytics_busiest_day
-import simpmusic.composeapp.generated.resources.analytics_by_decade
-import simpmusic.composeapp.generated.resources.analytics_fingerprint
-import simpmusic.composeapp.generated.resources.analytics_listening_clock
-import simpmusic.composeapp.generated.resources.analytics_music_ratio
-import simpmusic.composeapp.generated.resources.analytics_quick_facts
-import simpmusic.composeapp.generated.resources.analytics_vs_previous
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -100,6 +96,7 @@ import com.maxrave.simpmusic.ui.component.selection.SelectedSongsBottomSheet
 import com.maxrave.simpmusic.ui.component.selection.SongSelectionTopAppBar
 import com.maxrave.simpmusic.ui.component.selection.rememberSongSelectionState
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
+import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.home.RecentlySongsDestination
@@ -117,10 +114,23 @@ import com.maxrave.simpmusic.viewModel.SongSelectionViewModel
 import com.maxrave.simpmusic.viewModel.WrappedUiState
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
 import kotlinx.coroutines.flow.map
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.analytics_avg_per_day
+import simpmusic.composeapp.generated.resources.analytics_busiest_day
+import simpmusic.composeapp.generated.resources.analytics_by_decade
+import simpmusic.composeapp.generated.resources.analytics_fingerprint
+import simpmusic.composeapp.generated.resources.analytics_listening_clock
+import simpmusic.composeapp.generated.resources.analytics_music_ratio
+import simpmusic.composeapp.generated.resources.analytics_no_data_period
+import simpmusic.composeapp.generated.resources.analytics_quick_facts
+import simpmusic.composeapp.generated.resources.analytics_vs_previous
 import simpmusic.composeapp.generated.resources.artists
 import simpmusic.composeapp.generated.resources.date_range
 import simpmusic.composeapp.generated.resources.last_30_days
@@ -129,7 +139,6 @@ import simpmusic.composeapp.generated.resources.last_90_days
 import simpmusic.composeapp.generated.resources.listened_time
 import simpmusic.composeapp.generated.resources.lower_plays
 import simpmusic.composeapp.generated.resources.more
-import simpmusic.composeapp.generated.resources.analytics_no_data_period
 import simpmusic.composeapp.generated.resources.no_data_analytics
 import simpmusic.composeapp.generated.resources.songs_played
 import simpmusic.composeapp.generated.resources.this_year
@@ -140,27 +149,10 @@ import simpmusic.composeapp.generated.resources.your_top_albums
 import simpmusic.composeapp.generated.resources.your_top_artists
 import simpmusic.composeapp.generated.resources.your_top_tracks
 
-/**
- * How far a section's own content is inset from the block it sits in.
- *
- * It is 24dp because that is where a song row puts its artwork: [SongFullWidthItems] pads itself
- * `horizontal = 15.dp` and then spaces 8dp before the 48dp thumbnail. Section titles, the chart and
- * the mosaics all take the same inset so every left edge on the screen lines up with that artwork —
- * while the row's own highlight still bleeds the full width, which is the item's default and stays
- * untouched. Adding padding around the rows instead is what pushed them 23dp right of their titles.
- */
 private val CONTENT_INSET = 24.dp
-
-/** The wider window follows the Apple Music headers, which sit at 32dp. */
 private val LANDSCAPE_GUTTER = 32.dp
-
-/** Status-bar inset + `top = 16.dp` + the 48.dp glass buttons + 16.dp of air below them. */
 private val TOP_STRIP = 80.dp
-
-/** Between two sections. Tighter spacing inside one is 16dp; nothing else is used. */
 private val SECTION_GAP = 32.dp
-
-/** Square artwork in the landscape header, matching Album, Playlist and LocalPlaylist. */
 private val LANDSCAPE_ARTWORK = 280.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,15 +166,9 @@ fun AnalyticsScreen(
 ) {
     val screenSizeInfo = getScreenSizeInfo()
     val uiState by analyticsViewModel.analyticsUIState.collectAsStateWithLifecycle()
-    // Held only to decide whether the Wrapped banner has anything to point at. The entry needs
-    // this year's own figures to say what is waiting, so there is no cheaper question to ask —
-    // and the banner must be absent, not empty, when the year is too thin to fill a reel.
     val wrappedState by wrappedViewModel.uiState.collectAsStateWithLifecycle()
     val playingTrack by sharedViewModel.nowPlayingState.map { it?.track?.videoId }.collectAsState(null)
 
-    // Which header is used depends on the window's aspect ratio alone, exactly as on Album and
-    // Playlist: a portrait window gets the edge-to-edge artwork header, a landscape one gets the
-    // side-by-side header and a two-column body.
     val isPortrait = screenSizeInfo.wDP < screenSizeInfo.hDP
 
     var currentItem by remember { mutableStateOf<SongEntity?>(null) }
@@ -204,18 +190,11 @@ fun AnalyticsScreen(
         navController.navigate(AlbumDestination(browseId = it))
     }
 
-    // The page takes the top track's dominant tone, the Apple Music treatment the other immersive
-    // screens use. Regenerating is keyed on the URL so recycling the header item does not flash.
     val paletteState = rememberPaletteState()
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var paletteGeneratedFor by remember { mutableStateOf<String?>(null) }
     val topTrackArtwork = uiState.topTracks.data?.firstOrNull()?.second?.thumbnails
-    // Keyed on the bitmap ALONE, deliberately — AlbumScreen does the same. Adding the URL as a key
-    // looks harmless but it goes null every time the range reloads and then back to the SAME value,
-    // which cancels this effect mid-generate. kmpalette holds PaletteResult.Loading while it works
-    // and `palette` reads null unless the result is Success, so a cancelled generate leaves it
-    // Loading for good; and since paletteGeneratedFor was never reassigned it still matches the
-    // unchanged URL, so the next pass skips. That is the "same song, sometimes black" bug.
+
     LaunchedEffect(bitmap) {
         val bm = bitmap
         if (bm != null && topTrackArtwork != null && paletteGeneratedFor != topTrackArtwork) {
@@ -223,9 +202,7 @@ fun AnalyticsScreen(
             paletteGeneratedFor = topTrackArtwork
         }
     }
-    // The last colour that actually resolved. Reading paletteState.palette straight would paint the
-    // page black for the whole duration of every generate(), because null is what it reads until the
-    // result is Success — and Color.Black is what a null palette resolves to.
+
     var pageBackground by remember { mutableStateOf(Color.Black) }
     LaunchedEffect(paletteState.palette) {
         paletteState.palette?.let { pageBackground = it.toImmersiveBackground() }
@@ -282,9 +259,6 @@ fun AnalyticsScreen(
         )
     }
 
-    // The glass buttons refract whatever the list has drawn, so the LIST is the backdrop source
-    // and the buttons are its SIBLINGS. Nesting them inside the source is the render-feedback
-    // loop that kills the RuntimeShader — see the note in AlbumScreen.
     val headerBackdrop = rememberBackdrop(Color.Black)
 
     Box(
@@ -298,16 +272,9 @@ fun AnalyticsScreen(
                 Modifier
                     .fillMaxSize()
                     .layerBackdrop(headerBackdrop),
-            // A LazyColumn puts NOTHING between its items. The old screen hid that by giving every
-            // section header its own `.padding(top = 12.dp)`; the shared SectionHeader dropped it,
-            // and every section went flush against the one above.
             verticalArrangement = Arrangement.spacedBy(SECTION_GAP),
         ) {
             item {
-                // Portrait folds the period navigator + headline count into the SAME item as the
-                // header: as separate items the list's 32dp SECTION_GAP (on top of the header
-                // text's own 24dp bottom inset) left a 56dp dead band over the navigator — the
-                // owner flagged it. 8dp here keeps the trio reading as one unit.
                 Column {
                     AnalyticsHeader(
                         uiState = uiState,
@@ -328,8 +295,6 @@ fun AnalyticsScreen(
                 }
             }
 
-            // Declared outside `item` on purpose: an item that renders nothing is still an item,
-            // and the list's 32dp SECTION_GAP would leave a hole where the banner is not shown.
             (wrappedState as? WrappedUiState.Ready)?.let { ready ->
                 item {
                     WrappedEntryCard(
@@ -345,6 +310,8 @@ fun AnalyticsScreen(
 
             if (isPortrait) {
                 item { QuickFactsSection(uiState, CONTENT_INSET, 2) }
+                item { ListeningCalendarSection(uiState, CONTENT_INSET) }
+                item { ListeningMilestonesSection(uiState, CONTENT_INSET) }
                 item {
                     RecentlyPlayedSection(
                         uiState, navController, sharedViewModel, selectionState,
@@ -365,23 +332,13 @@ fun AnalyticsScreen(
                 item { DecadeSection(uiState, CONTENT_INSET) }
                 item { DateRangeSection(uiState, CONTENT_INSET) }
             } else {
-                // Full width, above the split: it is a reading about the whole period, and a
-                // strip across the top says that in a way a block inside one column cannot.
                 item { QuickFactsSection(uiState, LANDSCAPE_GUTTER + CONTENT_INSET, 4) }
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = LANDSCAPE_GUTTER),
                         horizontalArrangement = Arrangement.spacedBy(SECTION_GAP),
                     ) {
-                        // One column is the library, the other is what the numbers say about it.
-                        // Splitting by block *kind* rather than by height is what keeps the two
-                        // song lists near the top, where the old single-column screen had them —
-                        // parking them under five charts buried the part people came to read.
                         Column(
-                            // An even half each. A fixed 600dp for this column looked right on a
-                            // 1400dp window and starved the charts everywhere else: at 986dp the
-                            // remainder was 202dp, narrow enough to wrap the ratio legend one
-                            // letter per line.
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(SECTION_GAP),
                         ) {
@@ -400,6 +357,8 @@ fun AnalyticsScreen(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(SECTION_GAP),
                         ) {
+                            ListeningCalendarSection(uiState, CONTENT_INSET)
+                            ListeningMilestonesSection(uiState, CONTENT_INSET)
                             MusicRatioSection(uiState, CONTENT_INSET)
                             FingerprintSection(uiState, CONTENT_INSET)
                             ListeningClockSection(uiState, CONTENT_INSET)
@@ -417,13 +376,11 @@ fun AnalyticsScreen(
             SongSelectionTopAppBar(
                 state = selectionState,
                 onSelectAll = {
-                    // Two lists are on screen at once here, so both feed select-all; the cap
-                    // trims whatever does not fit.
                     selectionState.toggleSelectAll(
                         (
                             (uiState.recentlyRecord.data ?: emptyList()).map { it.second.videoId } +
                                 (uiState.topTracks.data ?: emptyList()).map { it.second.videoId }
-                        ).distinct(),
+                            ).distinct(),
                     )
                 },
                 onOpenActions = { showSelectionSheet = true },
@@ -432,17 +389,12 @@ fun AnalyticsScreen(
             )
         }
 
-        // Back, and the day-range picker, on their own row over the strip the header reserves.
-        // AlbumScreen nests the button 12dp inside a Box already inset 12dp, so 24dp from the
-        // window edge; its like/more pill sits at the header's own 32dp gutter.
         val backGutter = if (isPortrait) 12.dp else 24.dp
         val pillGutter = if (isPortrait) 16.dp else LANDSCAPE_GUTTER
         LiquidGlassIconButton(
             backdrop = headerBackdrop,
             imageVector = SimpIcons.ArrowBackIosNew,
             shape = RoundedCornerShape(24.dp),
-            // A 48dp circle catches only a short arc of the default directional sweep and reads
-            // as rimless; 1.dp is the smallest step that stays visible without looking a border.
             highlight = Highlight(width = 1.dp),
             modifier =
                 Modifier
@@ -467,10 +419,289 @@ fun AnalyticsScreen(
     }
 }
 
-/**
- * The day-range picker: still a [DropdownMenu], only its trigger is now a glass pill that says
- * which range is showing rather than a calendar icon with "7d" printed inside it at 8sp.
- */
+// ========== New: Listening Calendar & Milestones ==========
+
+@Composable
+private fun ListeningCalendarSection(
+    uiState: AnalyticsUiState,
+    gutter: Dp,
+) {
+    val dailySeconds = uiState.yearlyDailyListeningSeconds
+    val year = uiState.calendarYear
+    val jan1 = remember(year) { LocalDate(year, 1, 1) }
+    val dec31 = remember(year) { LocalDate(year, 12, 31) }
+
+    val startOffset = (jan1.dayOfWeek.ordinal + 1) % 7
+    val gridStart = remember(jan1) { jan1.minus(DatePeriod(days = startOffset)) }
+    val totalDays = remember(gridStart, dec31) {
+        var count = 0
+        var cur = gridStart
+        while (cur <= dec31) {
+            count++
+            cur = cur.plus(DatePeriod(days = 1))
+        }
+        ((count + 6) / 7) * 7
+    }
+    val weeks = remember(gridStart, totalDays) {
+        (0 until totalDays step 7).map { weekOffset ->
+            (0 until 7).map { dayOffset ->
+                gridStart.plus(DatePeriod(days = weekOffset + dayOffset))
+            }
+        }
+    }
+
+    val maxDaily = remember(dailySeconds) {
+        (dailySeconds.values.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    }
+    var selectedDate by remember(year) { mutableStateOf<LocalDate?>(null) }
+    val activeDaysCount = remember(dailySeconds) { dailySeconds.count { it.value > 0L } }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = gutter)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Listening Calendar · $year",
+                style = typo().labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "$activeDaysCount active days",
+                style = typo().bodySmall,
+                color = seed,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+        ) {
+            val scrollState = rememberScrollState()
+            Row(
+                modifier = Modifier.horizontalScroll(scrollState),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                weeks.forEach { weekDays ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        weekDays.forEach { date ->
+                            val inYear = date.year == year
+                            val seconds = if (inYear) (dailySeconds[date] ?: 0L) else 0L
+                            val ratio = if (seconds > 0L) seconds.toFloat() / maxDaily else 0f
+                            val cellColor =
+                                when {
+                                    !inYear -> Color.Transparent
+                                    seconds == 0L -> Color.White.copy(alpha = 0.08f)
+                                    ratio < 0.25f -> seed.copy(alpha = 0.30f)
+                                    ratio < 0.50f -> seed.copy(alpha = 0.52f)
+                                    ratio < 0.75f -> seed.copy(alpha = 0.76f)
+                                    else -> seed
+                                }
+                            val isSelected = selectedDate == date && inYear
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(12.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(cellColor)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.border(1.5.dp, Color.White, RoundedCornerShape(3.dp))
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .then(
+                                            if (inYear) {
+                                                Modifier.clickable {
+                                                    selectedDate = if (selectedDate == date) null else date
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                val tapped = selectedDate
+                Text(
+                    text =
+                        if (tapped != null) {
+                            val sec = dailySeconds[tapped] ?: 0L
+                            "${formatChartDay(tapped)}: ${formatListeningTime(sec)}"
+                        } else {
+                            "Tap any day to inspect listening time"
+                        },
+                    style = typo().bodySmall,
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("Less", style = typo().bodySmall, color = Color.White.copy(alpha = 0.5f))
+                    listOf(0.08f, 0.30f, 0.52f, 0.76f, 1.0f).forEachIndexed { idx, alpha ->
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(9.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (idx == 0) Color.White.copy(alpha = alpha) else seed.copy(alpha = alpha)),
+                        )
+                    }
+                    Text("More", style = typo().bodySmall, color = Color.White.copy(alpha = 0.5f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListeningMilestonesSection(
+    uiState: AnalyticsUiState,
+    gutter: Dp,
+) {
+    val totalMinutes = ((uiState.totalListenTimeInSeconds.data ?: 0L) / 60L).toInt()
+    val totalSongs = uiState.lifetimeDistinctSongs
+    val totalArtists = uiState.lifetimeDistinctArtists
+
+    val minuteTiers = listOf(60, 500, 1_000, 5_000, 10_000, 25_000, 50_000)
+    val songTiers = listOf(25, 100, 250, 500, 1_000, 2_500, 5_000)
+    val artistTiers = listOf(10, 25, 50, 100, 250, 500, 1_000)
+
+    val categories =
+        listOf(
+            MilestoneCategory("Minutes Listened", totalMinutes, minuteTiers, "min"),
+            MilestoneCategory("Unique Songs", totalSongs, songTiers, "songs"),
+            MilestoneCategory("Artists Discovered", totalArtists, artistTiers, "artists"),
+        )
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = gutter)) {
+        Text(
+            text = "Milestones",
+            style = typo().labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            categories.forEach { cat ->
+                val passed = cat.tiers.filter { cat.current >= it }
+                val nextTarget = cat.tiers.firstOrNull { cat.current < it } ?: cat.tiers.last()
+                val progress = (cat.current.toFloat() / nextTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+                            .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = cat.title,
+                            style = typo().labelMedium,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "${cat.current} / $nextTarget ${cat.unit}",
+                            style = typo().bodySmall,
+                            color = seed,
+                        )
+                    }
+
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f)),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(progress)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(seed),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        cat.tiers.forEach { tier ->
+                            val unlocked = cat.current >= tier
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(if (unlocked) seed.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
+                                        .border(
+                                            1.dp,
+                                            if (unlocked) seed else Color.White.copy(alpha = 0.12f),
+                                            CircleShape,
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = if (unlocked) "✓ $tier" else "$tier",
+                                    style = typo().bodySmall,
+                                    fontWeight = if (unlocked) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (unlocked) Color.White else Color.White.copy(alpha = 0.45f),
+                                )
+                            }
+                        }
+                    }
+
+                    if (passed.isNotEmpty()) {
+                        Text(
+                            text = "Latest unlocked: ${passed.last()} ${cat.unit}",
+                            style = typo().bodySmall,
+                            color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class MilestoneCategory(
+    val title: String,
+    val current: Int,
+    val tiers: List<Int>,
+    val unit: String,
+)
+
 @Composable
 private fun DayRangePill(
     uiState: AnalyticsUiState,
@@ -541,11 +772,8 @@ private fun AnalyticsHeader(
     uiState: AnalyticsUiState,
     isPortrait: Boolean,
     onStep: (Int) -> Unit,
-    headerHeight: androidx.compose.ui.unit.Dp,
+    headerHeight: Dp,
     scrimStartY: Float,
-    // The colour the page itself is painted with. The scrim has to dissolve into THIS rather than
-    // into colorScheme.background: the page carries the artwork's tone, so ramping to the theme's
-    // own background leaves a visible seam exactly where the header ends.
     scrimColor: Color,
     onBitmap: (ImageBitmap) -> Unit,
 ) {
@@ -569,14 +797,6 @@ private fun AnalyticsHeader(
     }
 }
 
-/**
- * The header for a period that has nothing in it.
- *
- * It carries the period navigator in landscape because that is where the navigator LIVES: portrait
- * renders it as its own item further down the list, but landscape keeps it inside [LandscapeHeader].
- * Replacing the whole header with a bare message therefore took the arrows away with it and left
- * the user parked on an empty period with no way to step off it.
- */
 @Composable
 private fun EmptyPeriodHeader(
     uiState: AnalyticsUiState,
@@ -589,28 +809,14 @@ private fun EmptyPeriodHeader(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(
-                    // Lines up with the body, NOT with the header: landscape sections sit at the
-                    // Row's gutter PLUS their own content inset, and text that misses that by 24dp
-                    // reads as broken next to "Your recently played".
                     start = if (isPortrait) CONTENT_INSET else LANDSCAPE_GUTTER + CONTENT_INSET,
                     end = if (isPortrait) CONTENT_INSET else LANDSCAPE_GUTTER + CONTENT_INSET,
-                    // Reserves the strip the back button and the day-range pill are drawn over.
-                    // They are siblings of this list, positioned at the same status-bar inset plus
-                    // top = 16.dp with a 48.dp height, so anything starting above 64.dp lands
-                    // underneath them. LandscapeHeader reserves the same 16 + 48 + 16 = 80.dp; the
-                    // artwork branch never showed the collision because a header image is what the
-                    // glass buttons are meant to float over — a line of text is not.
                     top = TOP_STRIP,
-                    // Deliberately NOT headerHeight. There is no artwork to fill it, so reserving
-                    // 40% of the window for a one-line message left a dead band under the arrows.
                     bottom = 32.dp,
                 ),
         horizontalAlignment = if (isPortrait) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Text(
-            // "Play some music" is only the right sentence for someone who has never played
-            // anything. Once they have stepped to another period it is simply false — what they
-            // need to know is that THIS period is empty and the arrows will take them elsewhere.
             text =
                 stringResource(
                     if (uiState.periodOffset == 0) {
@@ -632,11 +838,8 @@ private fun EmptyPeriodHeader(
 @Composable
 private fun PortraitHeader(
     topTrack: Pair<TopPlayedTracks, SongEntity>,
-    headerHeight: androidx.compose.ui.unit.Dp,
+    headerHeight: Dp,
     scrimStartY: Float,
-    // The colour the page itself is painted with. The scrim has to dissolve into THIS rather than
-    // into colorScheme.background: the page carries the artwork's tone, so ramping to the theme's
-    // own background leaves a visible seam exactly where the header ends.
     scrimColor: Color,
     onBitmap: (ImageBitmap) -> Unit,
 ) {
@@ -677,8 +880,6 @@ private fun PortraitHeader(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(
-                    // Takes the leftover width and stops there, so a long name cannot grow
-                    // across the listened-time column.
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -702,7 +903,6 @@ private fun PortraitHeader(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        // Was a hardcoded English literal, so no translation could reach it.
                         text = stringResource(Res.string.listened_time),
                         style = typo().bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
@@ -734,8 +934,6 @@ private fun LandscapeHeader(
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = LANDSCAPE_GUTTER, vertical = 16.dp),
     ) {
-        // Reserves the strip the sibling glass buttons are drawn over — back and the day-range
-        // pill get their own top row, then the artwork sits beside the text column.
         Spacer(Modifier.height(48.dp))
         Spacer(Modifier.height(16.dp))
         Row(
@@ -759,7 +957,6 @@ private fun LandscapeHeader(
                 Text(
                     text = topTrack.second.title,
                     style = typo().labelMedium,
-                    // The app accent, standing in for the brand red Apple uses on this line.
                     color = seed,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -807,12 +1004,6 @@ private fun ArtworkImage(
 
 // ========== Sections ==========
 
-/**
- * Step the window back and forward through periods.
- *
- * The forward arrow dims at the present rather than disappearing, so the control keeps its shape
- * and the label underneath never shifts sideways as the user walks back through weeks.
- */
 @Composable
 private fun PeriodNavigator(
     uiState: AnalyticsUiState,
@@ -861,13 +1052,6 @@ private fun StepArrow(
     }
 }
 
-/**
- * The period's play count, and how it moved.
- *
- * The change is the point: a bare "514" tells a listener nothing they can act on, while "514, a
- * quarter more than last week" does. It is simply absent when the previous period held nothing,
- * because every figure would otherwise read as an infinite increase in a new user's first week.
- */
 @Composable
 private fun HeadlineCount(
     uiState: AnalyticsUiState,
@@ -901,12 +1085,6 @@ private fun HeadlineCount(
     }
 }
 
-/**
- * Four readings about the period, each against the same span one period earlier.
- *
- * No container: these are facts about the period named above them, not separable objects, and the
- * page behind them is a flat palette tone with nothing to separate from.
- */
 @Composable
 private fun QuickFactsSection(
     uiState: AnalyticsUiState,
@@ -916,9 +1094,6 @@ private fun QuickFactsSection(
     val stats = uiState.stats.data ?: return
     if (stats.isEmpty) return
     val prev = uiState.previousStats
-    // Both of these are counts of PLAYS, which the label alone does not say: "Average per day: 22"
-    // and "Most active day: 101 · 10 Mar" read as bare magnitudes. The same word already labels the
-    // bars in DateRangeSection, so the unit is spelled the same way in both places.
     val plays = stringResource(Res.string.lower_plays)
     val facts =
         listOf(
@@ -974,7 +1149,6 @@ private fun QuickFactsSection(
                             }
                         }
                     }
-                    // Keeps a short final row aligned with the one above it.
                     repeat(columns - rowFacts.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -1041,8 +1215,6 @@ private fun DecadeSection(
     gutter: Dp,
 ) {
     val stats = uiState.stats.data ?: return
-    // Nothing to draw when no play in the period could be dated at all — which is the normal case
-    // for someone who only listens to radio.
     if (stats.decades.isEmpty()) return
     Column {
         SectionHeader(stringResource(Res.string.analytics_by_decade), gutter)
@@ -1054,7 +1226,7 @@ private fun DecadeSection(
 @Composable
 private fun SectionHeader(
     title: String,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
     onMore: (() -> Unit)? = null,
 ) {
     Row(
@@ -1089,7 +1261,7 @@ private fun RecentlyPlayedSection(
     selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
     playingTrack: String?,
     onItemMoreClick: (SongEntity) -> Unit,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
 ) {
     val records = uiState.recentlyRecord.data ?: return
     if (records.isEmpty()) return
@@ -1115,7 +1287,6 @@ private fun RecentlyPlayedSection(
 @Composable
 private fun PlayedAtLabel(event: PlaybackEventEntity) {
     Text(
-        // Was formatted with MonthNames.ENGLISH_FULL, which is a constant, not a locale lookup.
         text = formatPlayedAt(event.timestamp),
         style = typo().bodySmall,
     )
@@ -1126,7 +1297,7 @@ private fun TopArtistsSection(
     uiState: AnalyticsUiState,
     navController: NavController,
     onArtistClick: (String) -> Unit,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
     landscape: Boolean,
 ) {
     val artists = uiState.topArtists.data?.take(5) ?: return
@@ -1161,7 +1332,7 @@ private fun TopAlbumsSection(
     uiState: AnalyticsUiState,
     navController: NavController,
     onAlbumClick: (String) -> Unit,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
     landscape: Boolean,
 ) {
     val albums = uiState.topAlbums.data?.take(5) ?: return
@@ -1200,7 +1371,7 @@ private fun TopTracksSection(
     selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
     playingTrack: String?,
     onItemMoreClick: (SongEntity) -> Unit,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
 ) {
     val tracks = uiState.topTracks.data?.take(5) ?: return
     if (tracks.isEmpty()) return
@@ -1233,7 +1404,6 @@ private fun TopTracksSection(
                             maxLines = 1,
                         )
                         Text(
-                            // Was "$seconds seconds" here too.
                             text = formatListeningTime(pair.first.totalListeningTime),
                             style = typo().bodySmall,
                             maxLines = 1,
@@ -1245,15 +1415,10 @@ private fun TopTracksSection(
     }
 }
 
-/**
- * The play counts over time. Still the horizontal bar list the screen has always drawn — the
- * chart buckets by day for short ranges and by month for long ones, so it never grows past a
- * dozen rows and a line would not read any better.
- */
 @Composable
 private fun DateRangeSection(
     uiState: AnalyticsUiState,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
 ) {
     val data = uiState.scrobblesLineChart.data ?: return
     if (data.isEmpty()) return
@@ -1311,10 +1476,6 @@ private fun DateRangeSection(
     }
 }
 
-/**
- * One song row, wired the way both lists on this screen already wired theirs: the shared
- * [SongFullWidthItems], the same queue handoff, and the same selection hooks.
- */
 @Composable
 private fun SongRow(
     pair: SongEntity,

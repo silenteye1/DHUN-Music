@@ -1,12 +1,13 @@
 package com.maxrave.domain.repository
 
 import com.maxrave.domain.data.entities.analytics.PlaybackEventEntity
-import com.maxrave.domain.data.model.analytics.AnalyticsPeriodStats
 import com.maxrave.domain.data.entities.analytics.query.TopPlayedAlbum
 import com.maxrave.domain.data.entities.analytics.query.TopPlayedArtist
 import com.maxrave.domain.data.entities.analytics.query.TopPlayedArtistTime
 import com.maxrave.domain.data.entities.analytics.query.TopPlayedTracks
+import com.maxrave.domain.data.model.analytics.AnalyticsPeriodStats
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
 interface AnalyticsRepository {
@@ -87,4 +88,8 @@ interface AnalyticsRepository {
         startTimestamp: LocalDateTime,
         endTimestamp: LocalDateTime,
     ): AnalyticsPeriodStats
+
+    suspend fun getYearlyDailyListeningSeconds(year: Int): Map<LocalDate, Long>
+
+    suspend fun getLifetimeDistinctCounts(): Pair<Int, Int>
 }

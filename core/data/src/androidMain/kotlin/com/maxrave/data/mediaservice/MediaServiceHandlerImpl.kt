@@ -336,9 +336,12 @@ internal class MediaServiceHandlerImpl(
         coroutineScope.launch {
             val controlStateJob =
                 launch {
-                    controlState.collectLatest {
-                        updateNotification()
-                    }
+                    controlState
+                        .map { listOf(it.isPlaying, it.isShuffle, it.repeatState, it.isLiked) }
+                        .distinctUntilChanged()
+                        .collectLatest {
+                            updateNotification()
+                        }
                 }
             val skipSegmentsJob =
                 launch {
@@ -539,6 +542,17 @@ internal class MediaServiceHandlerImpl(
                         coroutineScope.launch { lastfmScrobbler.onTrackStarted(songEntity) }
                     }
                 }
+                val isLocal = videoId.startsWith("content://") || videoId.startsWith("file://")
+                if (!isLocal && dataStoreManager.loggedIn.first() == TRUE) {
+                    backgroundScope.launch {
+                        val ytStatus = runCatching { youTube.getLikedInfo(videoId).getOrNull() }.getOrNull()
+                        if (ytStatus != null) {
+                            val likedOnYt = ytStatus.name == "LIKE"
+                            songRepository.updateLikeStatus(videoId, if (likedOnYt) 1 else 0)
+                            _controlState.update { it.copy(isLiked = likedOnYt) }
+                        }
+                    }
+                }
                 songEntityJob?.cancel()
                 songEntityJob =
                     coroutineScope.launch {
@@ -567,7 +581,6 @@ internal class MediaServiceHandlerImpl(
                         }
                     }
 
-                val isLocal = videoId.startsWith("content://") || videoId.startsWith("file://")
                 if (!isLocal) {
                     if (dataStoreManager.sponsorBlockEnabled.first() == TRUE) {
                         getSkipSegments(videoId)
@@ -728,17 +741,17 @@ internal class MediaServiceHandlerImpl(
                 }
                 if (id.isBlank() || id.startsWith("content://") || id.startsWith("file://")) return@launch
 
-                val isLikedStatus = withContext(Dispatchers.IO) {
-                    val isLoggedIn = dataStoreManager.loggedIn.first() == TRUE
-                    if (isLoggedIn) {
-                        val ytStatus = runCatching { youTube.getLikedInfo(id).getOrNull() }.getOrNull()
-                        ytStatus?.name == "LIKE" || _controlState.value.isLiked
-                    } else {
-                        songRepository.getSongById(id).singleOrNull()?.liked ?: false
-                    }
-                }
+                val cachedSong = nowPlayingState.value.songEntity?.takeIf { it.videoId == id }
+                val isLikedStatus =
+                    cachedSong?.liked
+                        ?: withContext(Dispatchers.IO) {
+                            songRepository.getSongById(id).singleOrNull()?.liked
+                        }
+                        ?: _controlState.value.isLiked
 
-                _controlState.update { it.copy(isLiked = isLikedStatus) }
+                if (_controlState.value.isLiked != isLikedStatus) {
+                    _controlState.update { it.copy(isLiked = isLikedStatus) }
+                }
 
                 onUpdateNotification.invoke(
                     listOf(
@@ -758,9 +771,10 @@ internal class MediaServiceHandlerImpl(
                 val positionPersistIntervalMs = 5_000L
                 var sinceLastPositionSaveMs = 0L
                 while (true) {
-                    delay(100)
+                    val stepMs = if (isAppInForeground()) 250L else 1_000L
+                    delay(stepMs)
                     _simpleMediaState.value = SimpleMediaState.Progress(player.currentPosition)
-                    sinceLastPositionSaveMs += 100
+                    sinceLastPositionSaveMs += stepMs
                     if (sinceLastPositionSaveMs >= positionPersistIntervalMs) {
                         sinceLastPositionSaveMs = 0
                         mayBeSaveRecentPosition()

@@ -167,6 +167,30 @@ internal class AnalyticsRepositoryImpl(
             )
         }.flowOn(Dispatchers.IO)
 
+    override suspend fun getYearlyDailyListeningSeconds(year: Int): Map<LocalDate, Long> =
+        withContext(Dispatchers.IO) {
+            val start = LocalDateTime(year, 1, 1, 0, 0, 0)
+            val end = LocalDateTime(year, 12, 31, 23, 59, 59)
+            val samples = analyticsDatasource.getPlaybackSamplesInRange(start, end)
+            val dailyMap = mutableMapOf<LocalDate, Long>()
+            samples.forEach { sample ->
+                val date = sample.timestamp.date
+                dailyMap[date] = (dailyMap[date] ?: 0L) + sample.listenedSecond
+            }
+            dailyMap
+        }
+
+    override suspend fun getLifetimeDistinctCounts(): Pair<Int, Int> =
+        withContext(Dispatchers.IO) {
+            val start = LocalDateTime(2000, 1, 1, 0, 0, 0)
+            val end = LocalDateTime(2099, 12, 31, 23, 59, 59)
+            coroutineScope {
+                val tracks = async { analyticsDatasource.getDistinctTrackCountInRange(start, end) }
+                val artists = async { analyticsDatasource.getDistinctArtistCountInRange(start, end) }
+                tracks.await() to artists.await()
+            }
+        }
+
     @OptIn(ExperimentalTime::class)
     override suspend fun getPeriodStats(
         startTimestamp: LocalDateTime,
