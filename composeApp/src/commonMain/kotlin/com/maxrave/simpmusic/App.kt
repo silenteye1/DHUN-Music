@@ -162,6 +162,7 @@ fun App(
     val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_DARK)
     val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
     val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
+    val textSize by viewModel.getTextSize().collectAsStateWithLifecycle(DataStoreManager.TEXT_SIZE_DEFAULT)
 
     val isShowMiniPlayer by remember {
         derivedStateOf {
@@ -393,6 +394,7 @@ fun App(
         themeColorSource = themeColorSource,
         customThemeColor = parseThemeColorHex(customThemeColorHex),
         liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
+        textSize = textSize,
     ) {
         val isLightScheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
         val backdrop = rememberBackdrop(if (isLightScheme) Color.White else Color.Black)

@@ -857,6 +857,41 @@ internal class PlaylistRepositoryImpl(
                 }
         }.flowOn(Dispatchers.IO)
 
+    override fun moveSongInYouTubePlaylist(
+        playlistId: String,
+        videoId: String,
+        successorVideoId: String?,
+    ): Flow<Resource<Boolean>> =
+        flow {
+            val cleanId = playlistId.removePrefix("VL")
+            val fullList = youTube.getYouTubePlaylistFullTracksWithSetVideoId(cleanId).getOrNull()
+            val targetSetVideoId = fullList?.firstOrNull { it.first.id == videoId }?.second ?: ""
+            val successorSetVideoId =
+                if (!successorVideoId.isNullOrBlank()) {
+                    fullList?.firstOrNull { it.first.id == successorVideoId }?.second
+                } else {
+                    null
+                }
+
+            if (targetSetVideoId.isBlank()) {
+                emit(Resource.Error("Could not find song ID in playlist"))
+                return@flow
+            }
+
+            youTube
+                .movePlaylistItem(cleanId, targetSetVideoId, successorSetVideoId)
+                .onSuccess { statusCode ->
+                    if (statusCode in 200..299) {
+                        emit(Resource.Success(true))
+                    } else {
+                        emit(Resource.Error("YouTube returned status: $statusCode"))
+                    }
+                }.onFailure { e ->
+                    e.printStackTrace()
+                    emit(Resource.Error(e.message ?: "Failed to move song in playlist"))
+                }
+        }.flowOn(Dispatchers.IO)
+
     override fun deleteYouTubePlaylist(
         playlistId: String,
     ): Flow<Resource<Boolean>> =

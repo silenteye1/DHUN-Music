@@ -1772,104 +1772,106 @@ class SharedViewModel(
         viewModelScope.launch {
             val videoId = song.videoId
             val localLyrics = if (ignoreSavedCache) null else lyricsCanvasRepository.getSavedLyrics(videoId).firstOrNull()
-
-            lyricsCanvasRepository.getBetterLyrics(cleanArtist, cleanTitle, duration).collectLatest { res ->
-                val data = res.data
-                if (res is Resource.Success && data != null && !data.lines.isNullOrEmpty() && data.syncType != "UNSYNCED") {
-                    if (data.isDurationCompatible(duration)) {
-                        updateLyrics(videoId, duration, data, false, LyricsProvider.BETTER_LYRICS)
-                        getAITranslationLyrics(videoId, data)
-                    } else {
-                        tryLrclibFallback(song, cleanTitle, cleanArtist, duration, localLyrics, mismatchedFallback = data to LyricsProvider.BETTER_LYRICS)
+            val preferWordByWord = dataStoreManager.preferWordByWordLyrics.first() == TRUE
+            val orderList =
+                dataStoreManager.lyricsProviderOrder
+                    .first()
+                    .split(",")
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() }
+                    .ifEmpty {
+                        DataStoreManager.DEFAULT_LYRICS_ORDER.split(",")
                     }
-                } else if (res is Resource.Error) {
-                    tryLrclibFallback(song, cleanTitle, cleanArtist, duration, localLyrics)
-                }
-            }
-        }
-    }
 
-    private fun tryLrclibFallback(
-        song: SongEntity,
-        cleanTitle: String,
-        cleanArtist: String,
-        duration: Int,
-        savedFallbackLyrics: LyricsEntity?,
-        mismatchedFallback: Pair<Lyrics, LyricsProvider>? = null,
-    ) {
-        viewModelScope.launch {
-            val videoId = song.videoId
-            lyricsCanvasRepository.getLrclibLyricsData(cleanArtist, cleanTitle, duration).collectLatest { res ->
-                val data = res.data
-                if (res is Resource.Success && data != null && !data.lines.isNullOrEmpty()) {
-                    if (data.isDurationCompatible(duration)) {
-                        updateLyrics(videoId, duration, data, false, LyricsProvider.LRCLIB)
-                        getAITranslationLyrics(videoId, data)
-                    } else {
-                        trySimpMusicFallback(song, cleanTitle, cleanArtist, duration, savedFallbackLyrics, mismatchedFallback ?: (data to LyricsProvider.LRCLIB))
-                    }
-                } else if (res is Resource.Error) {
-                    trySimpMusicFallback(song, cleanTitle, cleanArtist, duration, savedFallbackLyrics, mismatchedFallback)
-                }
-            }
-        }
-    }
+            var bestFallback: Pair<Lyrics, LyricsProvider>? = null
 
-    private fun trySimpMusicFallback(
-        song: SongEntity,
-        cleanTitle: String,
-        cleanArtist: String,
-        duration: Int,
-        savedFallbackLyrics: LyricsEntity?,
-        mismatchedFallback: Pair<Lyrics, LyricsProvider>? = null,
-    ) {
-        viewModelScope.launch {
-            val videoId = song.videoId
-            lyricsCanvasRepository.getSimpMusicLyrics(videoId).collectLatest { res ->
-                val data = res.data
-                if (res is Resource.Success && data != null && !data.lines.isNullOrEmpty()) {
-                    if (data.isDurationCompatible(duration)) {
-                        updateLyrics(videoId, duration, data, false, LyricsProvider.SIMPMUSIC)
-                        getSimpMusicTranslatedLyrics(videoId, data)
-                    } else {
-                        val nextFallback = mismatchedFallback ?: (data to LyricsProvider.SIMPMUSIC)
-                        if (dataStoreManager.spotifyLyrics.first() == TRUE) {
-                            trySpotifyFallback(song, cleanTitle, cleanArtist, duration, savedFallbackLyrics, nextFallback)
-                        } else {
-                            tryLocalOfflineOnly(song, duration, savedFallbackLyrics, nextFallback)
+            for (providerKey in orderList) {
+                val result: Pair<Lyrics, LyricsProvider>? =
+                    when (providerKey) {
+                        DataStoreManager.BETTER_LYRICS -> {
+                            fetchFirstSuccessLyrics(
+                                flow = lyricsCanvasRepository.getBetterLyrics(cleanArtist, cleanTitle, duration),
+                                provider = LyricsProvider.BETTER_LYRICS,
+                            )
                         }
+
+                        DataStoreManager.LRCLIB -> {
+                            fetchFirstSuccessLyrics(
+                                flow = lyricsCanvasRepository.getLrclibLyricsData(cleanArtist, cleanTitle, duration),
+                                provider = LyricsProvider.LRCLIB,
+                            )
+                        }
+
+                        DataStoreManager.SIMPMUSIC -> {
+                            fetchFirstSuccessLyrics(
+                                flow = lyricsCanvasRepository.getSimpMusicLyrics(videoId),
+                                provider = LyricsProvider.SIMPMUSIC,
+                            )
+                        }
+
+                        else -> null
                     }
-                } else if (res is Resource.Error) {
-                    if (dataStoreManager.spotifyLyrics.first() == TRUE) {
-                        trySpotifyFallback(song, cleanTitle, cleanArtist, duration, savedFallbackLyrics, mismatchedFallback)
-                    } else {
-                        tryLocalOfflineOnly(song, duration, savedFallbackLyrics, mismatchedFallback)
+
+                if (result != null) {
+                    val (lyrics, provider) = result
+                    val isCompatible = lyrics.isDurationCompatible(duration)
+                    val isRichSynced = lyrics.syncType == "RICH_SYNCED"
+
+                    if (isCompatible && (!preferWordByWord || isRichSynced)) {
+                        updateLyrics(videoId, duration, lyrics, false, provider)
+                        if (provider == LyricsProvider.SIMPMUSIC) {
+                            getSimpMusicTranslatedLyrics(videoId, lyrics)
+                        } else {
+                            getAITranslationLyrics(videoId, lyrics)
+                        }
+                        return@launch
+                    }
+
+                    // Keep the best fallback (prefer RICH_SYNCED if enabled, otherwise compatible lyrics)
+                    if (bestFallback == null ||
+                        (preferWordByWord && isRichSynced && bestFallback.first.syncType != "RICH_SYNCED") ||
+                        (isCompatible && !bestFallback.first.isDurationCompatible(duration))
+                    ) {
+                        bestFallback = result
                     }
                 }
             }
+
+            // Optional Spotify fallback if enabled
+            if (dataStoreManager.spotifyLyrics.first() == TRUE) {
+                val spotifyResult =
+                    fetchFirstSuccessLyrics(
+                        flow = lyricsCanvasRepository.getSpotifyLyrics(dataStoreManager, "$cleanTitle $cleanArtist", duration),
+                        provider = LyricsProvider.SPOTIFY,
+                    )
+                if (spotifyResult != null) {
+                    val (sLyrics, sProvider) = spotifyResult
+                    if (sLyrics.isDurationCompatible(duration) && (!preferWordByWord || sLyrics.syncType == "RICH_SYNCED")) {
+                        updateLyrics(videoId, duration, sLyrics, false, sProvider)
+                        getAITranslationLyrics(videoId, sLyrics)
+                        return@launch
+                    }
+                    if (bestFallback == null) bestFallback = spotifyResult
+                }
+            }
+
+            tryLocalOfflineOnly(song, duration, localLyrics, bestFallback)
         }
     }
 
-    private fun trySpotifyFallback(
-        song: SongEntity,
-        cleanTitle: String,
-        cleanArtist: String,
-        duration: Int,
-        savedFallbackLyrics: LyricsEntity?,
-        mismatchedFallback: Pair<Lyrics, LyricsProvider>? = null,
-    ) {
-        viewModelScope.launch {
-            val videoId = song.videoId
-            lyricsCanvasRepository.getSpotifyLyrics(dataStoreManager, "$cleanTitle $cleanArtist", duration).cancellable().collect { response ->
-                val data = response.data
-                if (response is Resource.Success && data != null && !data.lines.isNullOrEmpty()) {
-                    updateLyrics(videoId, duration, data, false, LyricsProvider.SPOTIFY)
-                    getAITranslationLyrics(videoId, data)
-                } else if (response is Resource.Error) {
-                    tryLocalOfflineOnly(song, duration, savedFallbackLyrics, mismatchedFallback)
-                }
+    private suspend fun fetchFirstSuccessLyrics(
+        flow: Flow<Resource<Lyrics>>,
+        provider: LyricsProvider,
+    ): Pair<Lyrics, LyricsProvider>? {
+        var found: Pair<Lyrics, LyricsProvider>? = null
+        flow.cancellable().collect { res ->
+            val data = res.data
+            if (res is Resource.Success && data != null && !data.lines.isNullOrEmpty() && data.syncType != "UNSYNCED") {
+                found = data to provider
+                return@collect
             }
         }
+        return found
     }
 
     private fun tryLocalOfflineOnly(
@@ -1884,7 +1886,11 @@ class SharedViewModel(
             if (mismatchedFallback != null) {
                 val (fbLyrics, fbProvider) = mismatchedFallback
                 updateLyrics(videoId, duration, fbLyrics, false, fbProvider)
-                getAITranslationLyrics(videoId, fbLyrics)
+                if (fbProvider == LyricsProvider.SIMPMUSIC) {
+                    getSimpMusicTranslatedLyrics(videoId, fbLyrics)
+                } else {
+                    getAITranslationLyrics(videoId, fbLyrics)
+                }
             } else if (savedFallbackLyrics != null && !savedFallbackLyrics.lines.isNullOrEmpty()) {
                 val lyricsData = savedFallbackLyrics.toLyrics()
                 updateLyrics(videoId, duration, lyricsData, false, LyricsProvider.OFFLINE)
@@ -2107,6 +2113,8 @@ class SharedViewModel(
 
     fun getThemeMode() = dataStoreManager.themeMode
 
+    fun getTextSize() = dataStoreManager.textSize
+
     fun getThemeColorSource() = dataStoreManager.themeColorSource
 
     fun getCustomThemeColor() = dataStoreManager.customThemeColor
@@ -2118,6 +2126,196 @@ class SharedViewModel(
     fun setThemeMode(mode: String) {
         viewModelScope.launch {
             dataStoreManager.setThemeMode(mode)
+        }
+    }
+
+    fun setTextSize(size: String) {
+        viewModelScope.launch {
+            dataStoreManager.setTextSize(size)
+        }
+    }
+
+    // --- Batch Step 3: New Feature Getters & Setters ---
+
+    // Mobile Data & Quality
+    fun getMobileDataQuality() = dataStoreManager.mobileDataQuality
+
+    fun setMobileDataQuality(quality: String) {
+        viewModelScope.launch {
+            dataStoreManager.setMobileDataQuality(quality)
+        }
+    }
+
+    fun getMobileDataVideoQuality() = dataStoreManager.mobileDataVideoQuality
+
+    fun setMobileDataVideoQuality(quality: String) {
+        viewModelScope.launch {
+            dataStoreManager.setMobileDataVideoQuality(quality)
+        }
+    }
+
+    fun getSmallerArtworkOnMobileData() = dataStoreManager.smallerArtworkOnMobileData
+
+    fun setSmallerArtworkOnMobileData(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setSmallerArtworkOnMobileData(enabled)
+        }
+    }
+
+    // Lyrics Priority & Word-by-Word
+    fun getLyricsProviderOrder() = dataStoreManager.lyricsProviderOrder
+
+    fun setLyricsProviderOrder(order: String) {
+        viewModelScope.launch {
+            dataStoreManager.setLyricsProviderOrder(order)
+        }
+    }
+
+    fun getPreferWordByWordLyrics() = dataStoreManager.preferWordByWordLyrics
+
+    fun setPreferWordByWordLyrics(prefer: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setPreferWordByWordLyrics(prefer)
+        }
+    }
+
+    // Audio Effects
+    fun getChorusEnabled() = dataStoreManager.chorusEnabled
+
+    fun setChorusEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setChorusEnabled(enabled)
+        }
+    }
+
+    fun getFlangerEnabled() = dataStoreManager.flangerEnabled
+
+    fun setFlangerEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setFlangerEnabled(enabled)
+        }
+    }
+
+    fun getDistortionEnabled() = dataStoreManager.distortionEnabled
+
+    fun setDistortionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setDistortionEnabled(enabled)
+        }
+    }
+
+    fun getHeadphoneCrossfeedEnabled() = dataStoreManager.headphoneCrossfeedEnabled
+
+    fun setHeadphoneCrossfeedEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setHeadphoneCrossfeedEnabled(enabled)
+        }
+    }
+
+    fun getNightModeEnabled() = dataStoreManager.nightModeEnabled
+
+    fun setNightModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setNightModeEnabled(enabled)
+        }
+    }
+
+    fun getMonoAudioEnabled() = dataStoreManager.monoAudioEnabled
+
+    fun setMonoAudioEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setMonoAudioEnabled(enabled)
+        }
+    }
+
+    fun getAudioBalance() = dataStoreManager.audioBalance
+
+    fun setAudioBalance(balance: Float) {
+        viewModelScope.launch {
+            dataStoreManager.setAudioBalance(balance)
+        }
+    }
+
+    // Playback Controls & Blocking
+    fun getSkipDislikedSongs() = dataStoreManager.skipDislikedSongs
+
+    fun setSkipDislikedSongs(skip: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setSkipDislikedSongs(skip)
+        }
+    }
+
+    fun getPauseWhenMuted() = dataStoreManager.pauseWhenMuted
+
+    fun setPauseWhenMuted(pause: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setPauseWhenMuted(pause)
+        }
+    }
+
+    fun getResumeLongTracks() = dataStoreManager.resumeLongTracks
+
+    fun setResumeLongTracks(resume: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setResumeLongTracks(resume)
+        }
+    }
+
+    fun getBlockedSongs() = dataStoreManager.blockedSongs
+
+    fun setBlockedSongs(songsJson: String) {
+        viewModelScope.launch {
+            dataStoreManager.setBlockedSongs(songsJson)
+        }
+    }
+
+    fun getBlockedArtists() = dataStoreManager.blockedArtists
+
+    fun setBlockedArtists(artistsJson: String) {
+        viewModelScope.launch {
+            dataStoreManager.setBlockedArtists(artistsJson)
+        }
+    }
+
+    fun getRecognitionHistory() = dataStoreManager.recognitionHistory
+
+    fun setRecognitionHistory(historyJson: String) {
+        viewModelScope.launch {
+            dataStoreManager.setRecognitionHistory(historyJson)
+        }
+    }
+
+    // Secure DNS
+    fun getSecureDnsProvider() = dataStoreManager.secureDnsProvider
+
+    fun setSecureDnsProvider(provider: String) {
+        viewModelScope.launch {
+            dataStoreManager.setSecureDnsProvider(provider)
+        }
+    }
+
+    fun getCustomSecureDnsUrl() = dataStoreManager.customSecureDnsUrl
+
+    fun setCustomSecureDnsUrl(url: String) {
+        viewModelScope.launch {
+            dataStoreManager.setCustomSecureDnsUrl(url)
+        }
+    }
+
+    // Downloads Control
+    fun getDownloadedMusicOnly() = dataStoreManager.downloadedMusicOnly
+
+    fun setDownloadedMusicOnly(only: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setDownloadedMusicOnly(only)
+        }
+    }
+
+    fun getAutoDownloadPlaylistNewTracks() = dataStoreManager.autoDownloadPlaylistNewTracks
+
+    fun setAutoDownloadPlaylistNewTracks(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setAutoDownloadPlaylistNewTracks(enabled)
         }
     }
 

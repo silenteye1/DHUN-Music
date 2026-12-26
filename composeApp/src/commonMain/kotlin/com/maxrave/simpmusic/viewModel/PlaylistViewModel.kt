@@ -761,6 +761,33 @@ class PlaylistViewModel(
         }
     }
 
+    fun moveSongInPlaylist(
+        playlistId: String,
+        videoId: String,
+        successorVideoId: String? = null,
+    ) {
+        viewModelScope.launch {
+            playlistRepository
+                .moveSongInYouTubePlaylist(
+                    playlistId = playlistId,
+                    videoId = videoId,
+                    successorVideoId = successorVideoId,
+                ).collect { res ->
+                    when (res) {
+                        is Resource.Success -> {
+                            Logger.d(tag, "Song moved successfully on YouTube")
+                        }
+
+                        is Resource.Error -> {
+                            makeToast(res.message ?: getString(Res.string.error))
+                        }
+
+                        else -> {}
+                    }
+                }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         collectDownloadedJob?.cancel()

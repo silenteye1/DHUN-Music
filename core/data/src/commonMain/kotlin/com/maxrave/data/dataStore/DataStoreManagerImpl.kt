@@ -14,6 +14,7 @@ import com.maxrave.domain.data.model.network.ProxyConfiguration
 import com.maxrave.domain.data.player.ReverbPreset
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.AI_PROVIDER_GEMINI
+import com.maxrave.domain.manager.DataStoreManager.Values.DEFAULT_LYRICS_ORDER
 import com.maxrave.domain.manager.DataStoreManager.Values.FALSE
 import com.maxrave.domain.manager.DataStoreManager.Values.GITHUB
 import com.maxrave.domain.manager.DataStoreManager.Values.LOCAL_PLAYLIST_FILTER_OLDER_FIRST
@@ -22,6 +23,7 @@ import com.maxrave.domain.manager.DataStoreManager.Values.PROXY_TYPE_SOCKS
 import com.maxrave.domain.manager.DataStoreManager.Values.REPEAT_ALL
 import com.maxrave.domain.manager.DataStoreManager.Values.REPEAT_MODE_OFF
 import com.maxrave.domain.manager.DataStoreManager.Values.REPEAT_ONE
+import com.maxrave.domain.manager.DataStoreManager.Values.SECURE_DNS_OFF
 import com.maxrave.domain.manager.DataStoreManager.Values.SIMPMUSIC
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.logger.Logger
@@ -131,6 +133,19 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val mobileDataQuality: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[MOBILE_DATA_QUALITY] ?: COMMON_QUALITY.items[0].toString()
+        }
+
+    override suspend fun setMobileDataQuality(quality: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[MOBILE_DATA_QUALITY] = quality
+            }
+        }
+    }
+
     override val downloadQuality: Flow<String> =
         settingsDataStore.data.map { preferences ->
             preferences[DOWNLOAD_QUALITY] ?: COMMON_QUALITY.items[0].toString()
@@ -205,14 +220,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setLoggedIn(logged: Boolean) {
         withContext(Dispatchers.IO) {
-            if (logged) {
-                settingsDataStore.edit { settings ->
-                    settings[LOGGED_IN] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[LOGGED_IN] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[LOGGED_IN] = if (logged) TRUE else FALSE
             }
         }
     }
@@ -224,14 +233,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setNormalizeVolume(normalize: Boolean) {
         withContext(Dispatchers.IO) {
-            if (normalize) {
-                settingsDataStore.edit { settings ->
-                    settings[NORMALIZE_VOLUME] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[NORMALIZE_VOLUME] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[NORMALIZE_VOLUME] = if (normalize) TRUE else FALSE
             }
         }
     }
@@ -243,14 +246,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSkipSilent(skip: Boolean) {
         withContext(Dispatchers.IO) {
-            if (skip) {
-                settingsDataStore.edit { settings ->
-                    settings[SKIP_SILENT] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SKIP_SILENT] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SKIP_SILENT] = if (skip) TRUE else FALSE
             }
         }
     }
@@ -262,14 +259,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSaveStateOfPlayback(save: Boolean) {
         withContext(Dispatchers.IO) {
-            if (save) {
-                settingsDataStore.edit { settings ->
-                    settings[SAVE_STATE_OF_PLAYBACK] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SAVE_STATE_OF_PLAYBACK] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SAVE_STATE_OF_PLAYBACK] = if (save) TRUE else FALSE
             }
         }
     }
@@ -288,16 +279,8 @@ internal class DataStoreManagerImpl(
         repeat: Int,
     ) {
         withContext(Dispatchers.IO) {
-            if (shuffle) {
-                settingsDataStore.edit { settings ->
-                    settings[SHUFFLE_KEY] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SHUFFLE_KEY] = FALSE
-                }
-            }
             settingsDataStore.edit { settings ->
+                settings[SHUFFLE_KEY] = if (shuffle) TRUE else FALSE
                 settings[REPEAT_KEY] =
                     when (repeat) {
                         1 -> REPEAT_ONE
@@ -316,14 +299,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSaveRecentSongAndQueue(save: Boolean) {
         withContext(Dispatchers.IO) {
-            if (save) {
-                settingsDataStore.edit { settings ->
-                    settings[SAVE_RECENT_SONG] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SAVE_RECENT_SONG] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SAVE_RECENT_SONG] = if (save) TRUE else FALSE
             }
         }
     }
@@ -370,14 +347,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSendBackToGoogle(send: Boolean) {
         withContext(Dispatchers.IO) {
-            if (send) {
-                settingsDataStore.edit { settings ->
-                    settings[SEND_BACK_TO_GOOGLE] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SEND_BACK_TO_GOOGLE] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SEND_BACK_TO_GOOGLE] = if (send) TRUE else FALSE
             }
         }
     }
@@ -389,14 +360,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSponsorBlockEnabled(enabled: Boolean) {
         withContext(Dispatchers.IO) {
-            if (enabled) {
-                settingsDataStore.edit { settings ->
-                    settings[SPONSOR_BLOCK_ENABLED] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SPONSOR_BLOCK_ENABLED] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SPONSOR_BLOCK_ENABLED] = if (enabled) TRUE else FALSE
             }
         }
     }
@@ -428,14 +393,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setEnableTranslateLyric(enable: Boolean) {
         withContext(Dispatchers.IO) {
-            if (enable) {
-                settingsDataStore.edit { settings ->
-                    settings[USE_TRANSLATION_LANGUAGE] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[USE_TRANSLATION_LANGUAGE] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[USE_TRANSLATION_LANGUAGE] = if (enable) TRUE else FALSE
             }
         }
     }
@@ -449,6 +408,32 @@ internal class DataStoreManagerImpl(
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
                 settings[LYRICS_PROVIDER] = provider
+            }
+        }
+    }
+
+    override val lyricsProviderOrder: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[LYRICS_PROVIDER_ORDER] ?: DEFAULT_LYRICS_ORDER
+        }
+
+    override suspend fun setLyricsProviderOrder(order: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[LYRICS_PROVIDER_ORDER] = order
+            }
+        }
+    }
+
+    override val preferWordByWordLyrics: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[PREFER_WORD_BY_WORD_LYRICS] ?: FALSE
+        }
+
+    override suspend fun setPreferWordByWordLyrics(prefer: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[PREFER_WORD_BY_WORD_LYRICS] = if (prefer) TRUE else FALSE
             }
         }
     }
@@ -492,14 +477,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setWatchVideoInsteadOfPlayingAudio(watch: Boolean) {
         withContext(Dispatchers.IO) {
-            if (watch) {
-                settingsDataStore.edit { settings ->
-                    settings[WATCH_VIDEO_INSTEAD_OF_PLAYING_AUDIO] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[WATCH_VIDEO_INSTEAD_OF_PLAYING_AUDIO] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[WATCH_VIDEO_INSTEAD_OF_PLAYING_AUDIO] = if (watch) TRUE else FALSE
             }
         }
     }
@@ -543,6 +522,32 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val mobileDataVideoQuality: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[MOBILE_DATA_VIDEO_QUALITY] ?: "360p"
+        }
+
+    override suspend fun setMobileDataVideoQuality(quality: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[MOBILE_DATA_VIDEO_QUALITY] = quality
+            }
+        }
+    }
+
+    override val smallerArtworkOnMobileData: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[SMALLER_ARTWORK_ON_MOBILE_DATA] ?: FALSE
+        }
+
+    override suspend fun setSmallerArtworkOnMobileData(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SMALLER_ARTWORK_ON_MOBILE_DATA] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
     override val spdc =
         settingsDataStore.data.map { preferences ->
             preferences[SPDC] ?: ""
@@ -556,6 +561,7 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    // Equalizer & Audio Effects
     override val equalizerEnabled: Flow<String> =
         settingsDataStore.data.map { preferences ->
             preferences[EQUALIZER_ENABLED] ?: FALSE
@@ -704,6 +710,230 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val chorusEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[CHORUS_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setChorusEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[CHORUS_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val flangerEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[FLANGER_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setFlangerEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[FLANGER_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val distortionEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[DISTORTION_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setDistortionEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[DISTORTION_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val headphoneCrossfeedEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[HEADPHONE_CROSSFEED_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setHeadphoneCrossfeedEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[HEADPHONE_CROSSFEED_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val nightModeEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[NIGHT_MODE_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setNightModeEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[NIGHT_MODE_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val monoAudioEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[MONO_AUDIO_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setMonoAudioEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[MONO_AUDIO_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val audioBalance: Flow<Float> =
+        settingsDataStore.data.map { preferences ->
+            preferences[AUDIO_BALANCE] ?: 0f
+        }
+
+    override suspend fun setAudioBalance(balance: Float) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[AUDIO_BALANCE] = balance.coerceIn(-1f, 1f)
+            }
+        }
+    }
+
+    // Playback Controls & Blocking
+    override val skipDislikedSongs: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[SKIP_DISLIKED_SONGS] ?: FALSE
+        }
+
+    override suspend fun setSkipDislikedSongs(skip: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SKIP_DISLIKED_SONGS] = if (skip) TRUE else FALSE
+            }
+        }
+    }
+
+    override val pauseWhenMuted: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[PAUSE_WHEN_MUTED] ?: FALSE
+        }
+
+    override suspend fun setPauseWhenMuted(pause: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[PAUSE_WHEN_MUTED] = if (pause) TRUE else FALSE
+            }
+        }
+    }
+
+    override val resumeLongTracks: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[RESUME_LONG_TRACKS] ?: TRUE
+        }
+
+    override suspend fun setResumeLongTracks(resume: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[RESUME_LONG_TRACKS] = if (resume) TRUE else FALSE
+            }
+        }
+    }
+
+    override val blockedSongs: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[BLOCKED_SONGS] ?: "[]"
+        }
+
+    override suspend fun setBlockedSongs(songsJson: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[BLOCKED_SONGS] = songsJson
+            }
+        }
+    }
+
+    override val blockedArtists: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[BLOCKED_ARTISTS] ?: "[]"
+        }
+
+    override suspend fun setBlockedArtists(artistsJson: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[BLOCKED_ARTISTS] = artistsJson
+            }
+        }
+    }
+
+    override val recognitionHistory: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[RECOGNITION_HISTORY] ?: "[]"
+        }
+
+    override suspend fun setRecognitionHistory(historyJson: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[RECOGNITION_HISTORY] = historyJson
+            }
+        }
+    }
+
+    // Secure DNS
+    override val secureDnsProvider: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[SECURE_DNS_PROVIDER] ?: SECURE_DNS_OFF
+        }
+
+    override suspend fun setSecureDnsProvider(provider: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SECURE_DNS_PROVIDER] = provider
+            }
+        }
+    }
+
+    override val customSecureDnsUrl: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[CUSTOM_SECURE_DNS_URL] ?: ""
+        }
+
+    override suspend fun setCustomSecureDnsUrl(url: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[CUSTOM_SECURE_DNS_URL] = url
+            }
+        }
+    }
+
+    // Downloads Control
+    override val downloadedMusicOnly: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[DOWNLOADED_MUSIC_ONLY] ?: FALSE
+        }
+
+    override suspend fun setDownloadedMusicOnly(only: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[DOWNLOADED_MUSIC_ONLY] = if (only) TRUE else FALSE
+            }
+        }
+    }
+
+    override val autoDownloadPlaylistNewTracks: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[AUTO_DOWNLOAD_PLAYLIST_NEW_TRACKS] ?: FALSE
+        }
+
+    override suspend fun setAutoDownloadPlaylistNewTracks(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[AUTO_DOWNLOAD_PLAYLIST_NEW_TRACKS] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
     override val syncFollowToYouTube: Flow<String> =
         settingsDataStore.data.map { preferences ->
             preferences[SYNC_FOLLOW_TO_YOUTUBE] ?: FALSE
@@ -724,14 +954,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSpotifyLyrics(spotifyLyrics: Boolean) {
         withContext(Dispatchers.IO) {
-            if (spotifyLyrics) {
-                settingsDataStore.edit { settings ->
-                    settings[SPOTIFY_LYRICS] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SPOTIFY_LYRICS] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SPOTIFY_LYRICS] = if (spotifyLyrics) TRUE else FALSE
             }
         }
     }
@@ -743,14 +967,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setSpotifyCanvas(spotifyCanvas: Boolean) {
         withContext(Dispatchers.IO) {
-            if (spotifyCanvas) {
-                settingsDataStore.edit { settings ->
-                    settings[SPOTIFY_CANVAS] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SPOTIFY_CANVAS] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SPOTIFY_CANVAS] = if (spotifyCanvas) TRUE else FALSE
             }
         }
     }
@@ -879,14 +1097,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setTranslucentBottomBar(translucent: Boolean) {
         withContext(Dispatchers.IO) {
-            if (translucent) {
-                settingsDataStore.edit { settings ->
-                    settings[TRANSLUCENT_BOTTOM_BAR] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[TRANSLUCENT_BOTTOM_BAR] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[TRANSLUCENT_BOTTOM_BAR] = if (translucent) TRUE else FALSE
             }
         }
     }
@@ -900,6 +1112,19 @@ internal class DataStoreManagerImpl(
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
                 settings[THEME_MODE] = mode
+            }
+        }
+    }
+
+    override val textSize: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[TEXT_SIZE] ?: DataStoreManager.TEXT_SIZE_DEFAULT
+        }
+
+    override suspend fun setTextSize(size: String) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[TEXT_SIZE] = size
             }
         }
     }
@@ -976,14 +1201,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setUsingProxy(usingProxy: Boolean) {
         withContext(Dispatchers.IO) {
-            if (usingProxy) {
-                settingsDataStore.edit { settings ->
-                    settings[USING_PROXY] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[USING_PROXY] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[USING_PROXY] = if (usingProxy) TRUE else FALSE
             }
         }
     }
@@ -1096,14 +1315,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setEndlessQueue(endlessQueue: Boolean) {
         withContext(Dispatchers.IO) {
-            if (endlessQueue) {
-                settingsDataStore.edit { settings ->
-                    settings[ENDLESS_QUEUE] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[ENDLESS_QUEUE] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[ENDLESS_QUEUE] = if (endlessQueue) TRUE else FALSE
             }
         }
     }
@@ -1115,14 +1328,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setKeepYouTubePlaylistOffline(keep: Boolean) {
         withContext(Dispatchers.IO) {
-            if (keep) {
-                settingsDataStore.edit { settings ->
-                    settings[KEEP_YOUTUBE_PLAYLIST_OFFLINE] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[KEEP_YOUTUBE_PLAYLIST_OFFLINE] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[KEEP_YOUTUBE_PLAYLIST_OFFLINE] = if (keep) TRUE else FALSE
             }
         }
     }
@@ -1134,14 +1341,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setCombineLocalAndYouTubeLiked(combine: Boolean) {
         withContext(Dispatchers.IO) {
-            if (combine) {
-                settingsDataStore.edit { settings ->
-                    settings[COMBINE_LOCAL_AND_YOUTUBE_LIKED] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[COMBINE_LOCAL_AND_YOUTUBE_LIKED] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[COMBINE_LOCAL_AND_YOUTUBE_LIKED] = if (combine) TRUE else FALSE
             }
         }
     }
@@ -1153,14 +1354,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setShouldShowLogInRequiredAlert(shouldShow: Boolean) {
         withContext(Dispatchers.IO) {
-            if (shouldShow) {
-                settingsDataStore.edit { settings ->
-                    settings[SHOULD_SHOW_LOG_IN_REQUIRED_ALERT] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[SHOULD_SHOW_LOG_IN_REQUIRED_ALERT] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[SHOULD_SHOW_LOG_IN_REQUIRED_ALERT] = if (shouldShow) TRUE else FALSE
             }
         }
     }
@@ -1172,14 +1367,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setAutoCheckForUpdates(autoCheck: Boolean) {
         withContext(Dispatchers.IO) {
-            if (autoCheck) {
-                settingsDataStore.edit { settings ->
-                    settings[AUTO_CHECK_FOR_UPDATES] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[AUTO_CHECK_FOR_UPDATES] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[AUTO_CHECK_FOR_UPDATES] = if (autoCheck) TRUE else FALSE
             }
         }
     }
@@ -1252,7 +1441,7 @@ internal class DataStoreManagerImpl(
     override suspend fun setAIProvider(provider: String) {
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
-                settings[stringPreferencesKey("ai_provider")] = provider
+                settings[AI_PROVIDER] = provider
             }
         }
     }
@@ -1282,14 +1471,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setUseAITranslation(use: Boolean) {
         withContext(Dispatchers.IO) {
-            if (use) {
-                settingsDataStore.edit { settings ->
-                    settings[USE_AI_TRANSLATION] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[USE_AI_TRANSLATION] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[USE_AI_TRANSLATION] = if (use) TRUE else FALSE
             }
         }
     }
@@ -1353,14 +1536,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setKillServiceOnExit(kill: Boolean) {
         withContext(Dispatchers.IO) {
-            if (kill) {
-                settingsDataStore.edit { settings ->
-                    settings[KILL_SERVICE_ON_EXIT] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[KILL_SERVICE_ON_EXIT] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[KILL_SERVICE_ON_EXIT] = if (kill) TRUE else FALSE
             }
         }
     }
@@ -1372,14 +1549,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setKeepServiceAlive(keep: Boolean) {
         withContext(Dispatchers.IO) {
-            if (keep) {
-                settingsDataStore.edit { settings ->
-                    settings[KEEP_SERVICE_ALIVE] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[KEEP_SERVICE_ALIVE] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[KEEP_SERVICE_ALIVE] = if (keep) TRUE else FALSE
             }
         }
     }
@@ -1391,14 +1562,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setCrossfadeEnabled(enabled: Boolean) {
         withContext(Dispatchers.IO) {
-            if (enabled) {
-                settingsDataStore.edit { settings ->
-                    settings[CROSSFADE_ENABLED] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[CROSSFADE_ENABLED] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[CROSSFADE_ENABLED] = if (enabled) TRUE else FALSE
             }
         }
     }
@@ -1481,14 +1646,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setHelpBuildLyricsDatabase(help: Boolean) {
         withContext(Dispatchers.IO) {
-            if (help) {
-                settingsDataStore.edit { settings ->
-                    settings[HELP_BUILD_LYRICS_DATABASE] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[HELP_BUILD_LYRICS_DATABASE] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[HELP_BUILD_LYRICS_DATABASE] = if (help) TRUE else FALSE
             }
         }
     }
@@ -1526,14 +1685,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setBackupDownloaded(backupDownloaded: Boolean) {
         withContext(Dispatchers.IO) {
-            if (backupDownloaded) {
-                settingsDataStore.edit { settings ->
-                    settings[BACKUP_DOWNLOADED] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[BACKUP_DOWNLOADED] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[BACKUP_DOWNLOADED] = if (backupDownloaded) TRUE else FALSE
             }
         }
     }
@@ -1546,14 +1699,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setEnableLiquidGlass(enable: Boolean) {
         withContext(Dispatchers.IO) {
-            if (enable) {
-                settingsDataStore.edit { settings ->
-                    settings[LIQUID_GLASS] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[LIQUID_GLASS] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[LIQUID_GLASS] = if (enable) TRUE else FALSE
             }
         }
     }
@@ -1582,14 +1729,8 @@ internal class DataStoreManagerImpl(
 
     override suspend fun setExplicitContentEnabled(enabled: Boolean) {
         withContext(Dispatchers.IO) {
-            if (enabled) {
-                settingsDataStore.edit { settings ->
-                    settings[EXPLICIT_CONTENT_ENABLED] = TRUE
-                }
-            } else {
-                settingsDataStore.edit { settings ->
-                    settings[EXPLICIT_CONTENT_ENABLED] = FALSE
-                }
+            settingsDataStore.edit { settings ->
+                settings[EXPLICIT_CONTENT_ENABLED] = if (enabled) TRUE else FALSE
             }
         }
     }
@@ -1744,6 +1885,7 @@ internal class DataStoreManagerImpl(
         val MOOD_AND_GENRES_CACHE = stringPreferencesKey("mood_and_genres_cache")
         val MOOD_ARTWORK_CACHE = stringPreferencesKey("mood_artwork_cache")
         val QUALITY = stringPreferencesKey("quality")
+        val MOBILE_DATA_QUALITY = stringPreferencesKey("mobile_data_quality")
         val DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
         val VIDEO_DOWNLOAD_QUALITY = stringPreferencesKey("video_download_quality")
         val NORMALIZE_VOLUME = stringPreferencesKey("normalize_volume")
@@ -1765,6 +1907,8 @@ internal class DataStoreManagerImpl(
         val CROSSFADE_SKIP_ALBUM = stringPreferencesKey("crossfade_skip_album")
         val AUTO_DOWNLOAD_LIKED_SONGS = stringPreferencesKey("auto_download_liked_songs")
         val LYRICS_PROVIDER = stringPreferencesKey("lyrics_provider")
+        val LYRICS_PROVIDER_ORDER = stringPreferencesKey("lyrics_provider_order")
+        val PREFER_WORD_BY_WORD_LYRICS = stringPreferencesKey("prefer_word_by_word_lyrics")
         val TRANSLATION_LANGUAGE = stringPreferencesKey("translation_language")
         val USE_TRANSLATION_LANGUAGE = stringPreferencesKey("use_translation_language")
 
@@ -1774,10 +1918,14 @@ internal class DataStoreManagerImpl(
             stringPreferencesKey("watch_video_instead_of_playing_audio")
         val RADIO_AUDIO_ONLY = stringPreferencesKey("radio_audio_only")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
+        val MOBILE_DATA_VIDEO_QUALITY = stringPreferencesKey("mobile_data_video_quality")
+        val SMALLER_ARTWORK_ON_MOBILE_DATA = stringPreferencesKey("smaller_artwork_on_mobile_data")
         val PLAYER_VOLUME = floatPreferencesKey("player_volume")
         val SPDC = stringPreferencesKey("sp_dc")
         val SPOTIFY_LYRICS = stringPreferencesKey("spotify_lyrics")
         val SYNC_FOLLOW_TO_YOUTUBE = stringPreferencesKey("sync_follow_to_youtube")
+
+        // Equalizer & Audio Effects
         val EQUALIZER_AUTOEQ_PROFILE = stringPreferencesKey("equalizer_autoeq_profile")
         val EQUALIZER_BANDS = stringPreferencesKey("equalizer_bands")
         val EQUALIZER_ENABLED = stringPreferencesKey("equalizer_enabled")
@@ -1789,6 +1937,30 @@ internal class DataStoreManagerImpl(
         val REVERB_ENABLED = stringPreferencesKey("reverb_enabled")
         val REVERB_PRESET = stringPreferencesKey("reverb_preset")
         val REVERB_MIX = stringPreferencesKey("reverb_mix")
+        val CHORUS_ENABLED = stringPreferencesKey("chorus_enabled")
+        val FLANGER_ENABLED = stringPreferencesKey("flanger_enabled")
+        val DISTORTION_ENABLED = stringPreferencesKey("distortion_enabled")
+        val HEADPHONE_CROSSFEED_ENABLED = stringPreferencesKey("headphone_crossfeed_enabled")
+        val NIGHT_MODE_ENABLED = stringPreferencesKey("night_mode_enabled")
+        val MONO_AUDIO_ENABLED = stringPreferencesKey("mono_audio_enabled")
+        val AUDIO_BALANCE = floatPreferencesKey("audio_balance")
+
+        // Playback Controls & Blocking
+        val SKIP_DISLIKED_SONGS = stringPreferencesKey("skip_disliked_songs")
+        val PAUSE_WHEN_MUTED = stringPreferencesKey("pause_when_muted")
+        val RESUME_LONG_TRACKS = stringPreferencesKey("resume_long_tracks")
+        val BLOCKED_SONGS = stringPreferencesKey("blocked_songs")
+        val BLOCKED_ARTISTS = stringPreferencesKey("blocked_artists")
+        val RECOGNITION_HISTORY = stringPreferencesKey("recognition_history")
+
+        // Secure DNS
+        val SECURE_DNS_PROVIDER = stringPreferencesKey("secure_dns_provider")
+        val CUSTOM_SECURE_DNS_URL = stringPreferencesKey("custom_secure_dns_url")
+
+        // Downloads Control
+        val DOWNLOADED_MUSIC_ONLY = stringPreferencesKey("downloaded_music_only")
+        val AUTO_DOWNLOAD_PLAYLIST_NEW_TRACKS = stringPreferencesKey("auto_download_playlist_new_tracks")
+
         val SPOTIFY_CANVAS = stringPreferencesKey("spotify_canvas")
         val AM_ANIMATED_ARTWORK = stringPreferencesKey("am_animated_artwork")
         val SPOTIFY_CLIENT_TOKEN = stringPreferencesKey("spotify_client_token")
@@ -1801,6 +1973,7 @@ internal class DataStoreManagerImpl(
         val CHART_KEY = stringPreferencesKey("chart_key")
         val TRANSLUCENT_BOTTOM_BAR = stringPreferencesKey("translucent_bottom_bar")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val TEXT_SIZE = stringPreferencesKey("text_size")
         val THEME_COLOR_SOURCE = stringPreferencesKey("theme_color_source")
         val CUSTOM_THEME_COLOR = stringPreferencesKey("custom_theme_color")
         val NOW_PLAYING_STYLE = stringPreferencesKey("now_playing_style")

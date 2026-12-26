@@ -25,6 +25,10 @@ interface DataStoreManager {
 
     suspend fun setQuality(quality: String)
 
+    val mobileDataQuality: Flow<String>
+
+    suspend fun setMobileDataQuality(quality: String)
+
     val downloadQuality: Flow<String>
 
     suspend fun setDownloadQuality(quality: String)
@@ -35,20 +39,10 @@ interface DataStoreManager {
 
     val language: Flow<String>
 
-    /**
-     * Serialized "Moods & Genres" browse result, so the search and home screens can paint their
-     * category grid immediately instead of waiting on the network every time. Null until the
-     * first successful fetch.
-     */
     val moodAndGenresCache: Flow<String?>
 
     suspend fun setMoodAndGenresCache(json: String)
 
-    /**
-     * Cover art resolved per browse category, keyed by its params. The category list itself
-     * carries no artwork, so each cover costs one full category browse — worth remembering on
-     * disk rather than paying again every time the search screen opens.
-     */
     val moodArtworkCache: Flow<String?>
 
     suspend fun setMoodArtworkCache(json: String)
@@ -127,6 +121,14 @@ interface DataStoreManager {
 
     suspend fun setLyricsProvider(provider: String)
 
+    val lyricsProviderOrder: Flow<String>
+
+    suspend fun setLyricsProviderOrder(order: String)
+
+    val preferWordByWordLyrics: Flow<String>
+
+    suspend fun setPreferWordByWordLyrics(prefer: Boolean)
+
     val translationLanguage: Flow<String>
 
     suspend fun setTranslationLanguage(language: String)
@@ -139,12 +141,6 @@ interface DataStoreManager {
 
     suspend fun setWatchVideoInsteadOfPlayingAudio(watch: Boolean)
 
-    /**
-     * Whether a radio queue should carry audio only, dropping the video entries YouTube mixes in.
-     *
-     * Scoped to radios on purpose — it is not a global "hide every video" switch, so a playlist or
-     * an album the user picked themselves still plays exactly what it contains.
-     */
     val radioAudioOnly: Flow<String>
 
     suspend fun setRadioAudioOnly(audioOnly: Boolean)
@@ -157,28 +153,19 @@ interface DataStoreManager {
 
     suspend fun setVideoQuality(quality: String)
 
+    val mobileDataVideoQuality: Flow<String>
+
+    suspend fun setMobileDataVideoQuality(quality: String)
+
+    val smallerArtworkOnMobileData: Flow<String>
+
+    suspend fun setSmallerArtworkOnMobileData(enabled: Boolean)
+
     val spdc: Flow<String>
 
     suspend fun setSpdc(spdc: String)
 
-    /**
-     * Whether following an artist in the app also subscribes to their YouTube channel.
-     *
-     * Off by default and only settable while signed in: Follow has always been local-only, and
-     * writing to someone's account is not something to start doing without being asked.
-     */
-    /**
-     * Ten equalizer band gains in dB, comma separated, or empty for flat.
-     *
-     * Stored as text rather than ten keys because the bands are only ever read and written
-     * together — a curve is one setting, not ten.
-     */
-    /**
-     * Whether the equalizer is applied at all.
-     *
-     * Separate from the curve so switching it off keeps the shape the user built — turning it back
-     * on returns to their settings rather than to flat.
-     */
+    // Equalizer & Audio Effects
     val equalizerEnabled: Flow<String>
 
     suspend fun setEqualizerEnabled(enabled: Boolean)
@@ -187,18 +174,10 @@ interface DataStoreManager {
 
     suspend fun setEqualizerBands(bandsDb: List<Float>)
 
-    /** Equalizer preamp in dB. Usually negative: it is what stops a boosted curve from clipping. */
     val equalizerPreamp: Flow<Float>
 
     suspend fun setEqualizerPreamp(preampDb: Float)
 
-    /**
-     * The AutoEq profile last imported, as `"<label>\n<comma-separated gains>"`.
-     *
-     * Label and curve share one key on purpose. The label is only shown while the equalizer still
-     * holds exactly those gains, so storing them apart would create two values that have to agree
-     * — and a moment during the write where they do not.
-     */
     val equalizerAutoEqProfile: Flow<String>
 
     suspend fun setEqualizerAutoEqProfile(
@@ -206,63 +185,104 @@ interface DataStoreManager {
         bandsDb: List<Float>,
     )
 
-    /**
-     * Whether the echo is applied at all.
-     *
-     * Separate from the three values below for the same reason the equalizer switch is separate
-     * from its curve: switching it off has to take the filter out of the audio chain, but the
-     * numbers the user dialled in stay put, so switching it back on returns to their echo rather
-     * than to the default one.
-     */
     val delayEnabled: Flow<String>
 
     suspend fun setDelayEnabled(enabled: Boolean)
 
-    /** Spacing between echo repeats in milliseconds — where the taps land, not how many there are. */
     val delayTimeMs: Flow<Int>
 
     suspend fun setDelayTimeMs(timeMs: Int)
 
-    /**
-     * How much of each repeat survives into the next one, 0..0.9.
-     *
-     * The number of audible taps is derived from this rather than stored beside it: a tail length
-     * and a tap count are two ways of saying the same thing, and storing both creates a pair that
-     * can disagree.
-     */
     val delayFeedback: Flow<Float>
 
     suspend fun setDelayFeedback(feedback: Float)
 
-    /** Echo level against the dry signal, 0..1. */
     val delayMix: Flow<Float>
 
     suspend fun setDelayMix(mix: Float)
 
-    /**
-     * Whether the reverb is applied at all. Separate from the room and the mix on the same
-     * reasoning as [delayEnabled] — the room the user picked outlives the switch.
-     */
     val reverbEnabled: Flow<String>
 
     suspend fun setReverbEnabled(enabled: Boolean)
 
-    /**
-     * The room being convolved against, as the raw [ReverbPreset] name.
-     *
-     * Stored as the name and handed back unresolved because a name survives the list growing —
-     * an index is a position, and inserting a room in the middle of the list would silently move
-     * every device onto a different one. Readers resolve it themselves and fall back to the
-     * default when the stored name comes from a newer build than the one reading it.
-     */
     val reverbPreset: Flow<String>
 
     suspend fun setReverbPreset(preset: ReverbPreset)
 
-    /** Wet level of the reverb against the dry signal, 0..1. */
     val reverbMix: Flow<Float>
 
     suspend fun setReverbMix(mix: Float)
+
+    val chorusEnabled: Flow<String>
+
+    suspend fun setChorusEnabled(enabled: Boolean)
+
+    val flangerEnabled: Flow<String>
+
+    suspend fun setFlangerEnabled(enabled: Boolean)
+
+    val distortionEnabled: Flow<String>
+
+    suspend fun setDistortionEnabled(enabled: Boolean)
+
+    val headphoneCrossfeedEnabled: Flow<String>
+
+    suspend fun setHeadphoneCrossfeedEnabled(enabled: Boolean)
+
+    val nightModeEnabled: Flow<String>
+
+    suspend fun setNightModeEnabled(enabled: Boolean)
+
+    val monoAudioEnabled: Flow<String>
+
+    suspend fun setMonoAudioEnabled(enabled: Boolean)
+
+    val audioBalance: Flow<Float>
+
+    suspend fun setAudioBalance(balance: Float)
+
+    // Playback Controls & Blocking
+    val skipDislikedSongs: Flow<String>
+
+    suspend fun setSkipDislikedSongs(skip: Boolean)
+
+    val pauseWhenMuted: Flow<String>
+
+    suspend fun setPauseWhenMuted(pause: Boolean)
+
+    val resumeLongTracks: Flow<String>
+
+    suspend fun setResumeLongTracks(resume: Boolean)
+
+    val blockedSongs: Flow<String>
+
+    suspend fun setBlockedSongs(songsJson: String)
+
+    val blockedArtists: Flow<String>
+
+    suspend fun setBlockedArtists(artistsJson: String)
+
+    val recognitionHistory: Flow<String>
+
+    suspend fun setRecognitionHistory(historyJson: String)
+
+    // Secure DNS
+    val secureDnsProvider: Flow<String>
+
+    suspend fun setSecureDnsProvider(provider: String)
+
+    val customSecureDnsUrl: Flow<String>
+
+    suspend fun setCustomSecureDnsUrl(url: String)
+
+    // Downloads Control
+    val downloadedMusicOnly: Flow<String>
+
+    suspend fun setDownloadedMusicOnly(only: Boolean)
+
+    val autoDownloadPlaylistNewTracks: Flow<String>
+
+    suspend fun setAutoDownloadPlaylistNewTracks(enabled: Boolean)
 
     val syncFollowToYouTube: Flow<String>
 
@@ -276,10 +296,6 @@ interface DataStoreManager {
 
     suspend fun setSpotifyCanvas(spotifyCanvas: Boolean)
 
-    /**
-     * Animated album artwork from the hidden AM catalog, used in place of a Spotify canvas. It
-     * needs no account of any kind, so unlike [spotifyCanvas] it is never gated on a login.
-     */
     val amAnimatedArtwork: Flow<String>
 
     suspend fun setAMAnimatedArtwork(enabled: Boolean)
@@ -434,23 +450,10 @@ interface DataStoreManager {
 
     suspend fun setCrossfadeDjMode(enabled: Boolean)
 
-    /**
-     * When on, transitions *between tracks of the same album* skip the crossfade, so an album that
-     * was sequenced to run continuously keeps doing so. Edges still crossfade: the last album track
-     * into whatever follows it fades normally. Off by default — it changes how crossfade behaves
-     * for anyone already using it.
-     */
     val crossfadeSkipAlbum: Flow<String>
 
     suspend fun setCrossfadeSkipAlbum(enabled: Boolean)
 
-    /**
-     * When on, liking a song also queues it for offline download, at the existing download quality.
-     *
-     * Off by default — it spends storage and data without the user asking each time. Only applies
-     * from the moment it is switched on: songs liked earlier are left alone, and unliking never
-     * removes a download that already exists.
-     */
     val autoDownloadLikedSongs: Flow<String>
 
     suspend fun setAutoDownloadLikedSongs(enabled: Boolean)
@@ -480,45 +483,30 @@ interface DataStoreManager {
 
     suspend fun setCustomBackgroundUri(uri: String?)
 
-    /** One of [THEME_MODE_SYSTEM], [THEME_MODE_DARK], [THEME_MODE_LIGHT]. */
     val themeMode: Flow<String>
 
     suspend fun setThemeMode(mode: String)
 
-    /** One of [THEME_COLOR_DEFAULT], [THEME_COLOR_WALLPAPER], [THEME_COLOR_CUSTOM]. */
+    val textSize: Flow<String>
+
+    suspend fun setTextSize(size: String)
+
     val themeColorSource: Flow<String>
 
     suspend fun setThemeColorSource(source: String)
 
-    /** Seed color for the custom theme as an 8-digit ARGB hex string (e.g. "FF8ECAE6"). */
     val customThemeColor: Flow<String>
 
     suspend fun setCustomThemeColor(argbHex: String)
 
-    /** One of [NOW_PLAYING_STYLE_SPOTIFY], [NOW_PLAYING_STYLE_M3_EXPRESSIVE], [NOW_PLAYING_STYLE_APPLE_MUSIC]. */
     val nowPlayingStyle: Flow<String>
 
     suspend fun setNowPlayingStyle(style: String)
 
-    /**
-     * One of [LYRICS_STYLE_CLASSIC], [LYRICS_STYLE_APPLE_MUSIC]. Deliberately independent of
-     * [nowPlayingStyle]: it governs how a lyric line is drawn, everywhere lyrics are drawn —
-     * the fullscreen sheet included, whichever player style is in use.
-     */
     val lyricsStyle: Flow<String>
 
     suspend fun setLyricsStyle(style: String)
 
-    /**
-     * Which languages get a Latin-script reading shown for their lyrics, as a comma-separated list
-     * of [org.simpmusic.lyrics.romanization.RomanizationLanguage] NAMES — empty string means the
-     * feature is off, which is the default.
-     *
-     * Stored as names rather than ordinals because an enum's ordinal is a position, not an
-     * identity: inserting a language into the middle of that enum would silently repoint every
-     * saved preference. Stored as ONE key rather than twelve booleans so reading it is a single
-     * flow rather than a combine of twelve.
-     */
     val romanizationLanguages: Flow<String>
 
     suspend fun setRomanizationLanguages(languages: String)
@@ -535,10 +523,8 @@ interface DataStoreManager {
 
     suspend fun setRichPresenceEnabled(enabled: Boolean)
 
-    /** Last.fm session key. Has no expiry — it stays valid until the user revokes it on last.fm. */
     val lastfmSessionKey: Flow<String>
 
-    /** The logged-in Last.fm username, kept only so settings can show whose account is connected. */
     val lastfmUsername: Flow<String>
 
     suspend fun setLastfmSession(
@@ -585,6 +571,16 @@ interface DataStoreManager {
         const val YOUTUBE = "youtube"
         const val LRCLIB = "lrclib"
         const val BETTER_LYRICS = "better_lyrics"
+        const val KUGOU = "kugou"
+        const val NETEASE = "netease"
+        const val LRC_RED = "lrc_red"
+        const val DEFAULT_LYRICS_ORDER = "$BETTER_LYRICS,$LRCLIB,$SIMPMUSIC,$KUGOU,$NETEASE,$LRC_RED,$YOUTUBE"
+
+        const val SECURE_DNS_OFF = "OFF"
+        const val SECURE_DNS_CLOUDFLARE = "CLOUDFLARE"
+        const val SECURE_DNS_GOOGLE = "GOOGLE"
+        const val SECURE_DNS_ADGUARD = "ADGUARD"
+        const val SECURE_DNS_CUSTOM = "CUSTOM"
 
         const val FDROID = "fdroid"
         const val GITHUB_FOSS_NIGHTLY = "github_foss_nightly"
@@ -600,6 +596,10 @@ interface DataStoreManager {
         const val THEME_MODE_SYSTEM = "SYSTEM"
         const val THEME_MODE_DARK = "DARK"
         const val THEME_MODE_LIGHT = "LIGHT"
+
+        const val TEXT_SIZE_SMALL = "SMALL"
+        const val TEXT_SIZE_DEFAULT = "DEFAULT"
+        const val TEXT_SIZE_LARGE = "LARGE"
 
         const val THEME_COLOR_DEFAULT = "DEFAULT"
         const val THEME_COLOR_WALLPAPER = "WALLPAPER"

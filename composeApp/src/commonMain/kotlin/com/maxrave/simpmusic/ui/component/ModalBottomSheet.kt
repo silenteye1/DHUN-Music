@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -87,9 +88,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -169,7 +173,6 @@ import com.maxrave.simpmusic.ui.icon.Tune
 import com.maxrave.simpmusic.ui.icon.Update
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
-import com.maxrave.simpmusic.ui.screen.home.homeCleanLiquidGlass
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
@@ -1006,18 +1009,37 @@ fun QueueBottomSheet(
     }
 
     val useLiquidGlass = backdrop != null && LocalLiquidGlassEnabled.current
-    val glassContainerModifier = if (useLiquidGlass) {
-        Modifier
-            .fillMaxSize()
-            .homeCleanLiquidGlass(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(0.dp),
-            )
-    } else {
-        Modifier
-            .fillMaxSize()
-            .background(rememberSurfaceDarkColors().container)
-    }
+    val layer = rememberGraphicsLayer()
+    val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    val glassContainerModifier =
+        if (useLiquidGlass) {
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    shape = sheetShape
+                    clip = true
+                }
+                .clip(sheetShape)
+                .liquidGlass(backdrop, layer, 0.5f, sheetShape)
+
+
+                .border(
+                    width = 1.dp,
+                    brush =
+                        Brush.verticalGradient(
+                            colors =
+                                listOf(
+                                    Color.White.copy(alpha = 0.40f),
+                                    Color.White.copy(alpha = 0.08f),
+                                ),
+                        ),
+                    shape = sheetShape,
+                )
+        } else {
+            Modifier
+                .fillMaxSize()
+                .background(rememberSurfaceDarkColors().container)
+        }
 
     Box(modifier = glassContainerModifier) {
         Column(

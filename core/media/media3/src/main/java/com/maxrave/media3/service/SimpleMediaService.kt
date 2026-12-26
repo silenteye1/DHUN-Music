@@ -7,10 +7,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+import android.media.AudioManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -66,6 +69,10 @@ internal class SimpleMediaService :
 
     private lateinit var playerNotificationManager: PlayerNotificationManager
 
+    // --- Pause When Muted ---
+    private var pauseWhenMutedEnabled = false
+    private var volumeReceiver: BroadcastReceiver? = null
+
     inner class MusicBinder : Binder() {
         val service: SimpleMediaService
             get() = this@SimpleMediaService
@@ -94,6 +101,16 @@ internal class SimpleMediaService :
     override fun onCreate() {
         super.onCreate()
         Logger.w("Service", "Simple Media Service Created")
+
+        // Observe Pause When Muted setting from DataStore
+        coroutineScope.launch {
+            dataStoreManager.pauseWhenMuted.collect { value ->
+                pauseWhenMutedEnabled = (value == DataStoreManager.TRUE)
+            }
+        }
+
+        // Register Volume Change Receiver
+        registerVolumeReceiver()
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(
@@ -178,6 +195,56 @@ internal class SimpleMediaService :
         }
     }
 
+    private fun registerVolumeReceiver() {
+        val audioManager = getSystemService<AudioManager>() ?: return
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (!pauseWhenMutedEnabled) return
+                    val action = intent?.action ?: return
+                    if (action == "android.media.VOLUME_CHANGED_ACTION") {
+                        val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                        if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
+                            val currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            val isMuted =
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+                                } else {
+                                    currentVolume == 0
+                                }
+                            if ((currentVolume == 0 || isMuted) && player.isPlaying) {
+                                coroutineScope.launch(Dispatchers.Main) {
+                                    player.pause()
+                                    player.playWhenReady = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            volumeReceiver = receiver
+        } catch (e: Exception) {
+            Logger.e("Service", "Failed to register volume receiver: ${e.message}")
+        }
+    }
+
+    private fun unregisterVolumeReceiver() {
+        volumeReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+            volumeReceiver = null
+        }
+    }
+
     @UnstableApi
     override fun onStartCommand(
         intent: Intent?,
@@ -201,6 +268,7 @@ internal class SimpleMediaService :
     @UnstableApi
     fun release() {
         Logger.w("Service", "Starting release process")
+        unregisterVolumeReceiver()
         runBlocking {
             try {
                 mediaSession?.run {
@@ -221,6 +289,7 @@ internal class SimpleMediaService :
     override fun onDestroy() {
         super.onDestroy()
         Logger.w("Service", "Simple Media Service Destroyed")
+        unregisterVolumeReceiver()
         if (simpleMediaServiceHandler.shouldReleaseOnTaskRemoved()) {
             release()
         }

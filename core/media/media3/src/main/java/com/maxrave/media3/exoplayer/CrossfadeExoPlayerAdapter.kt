@@ -37,6 +37,7 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
 import com.maxrave.media3.audio.EchoAudioProcessor
 import com.maxrave.media3.audio.EqualizerAudioProcessor
 import com.maxrave.media3.audio.EqualizerCurve
+import com.maxrave.media3.audio.PlaybackEffectsAudioProcessor
 import com.maxrave.media3.audio.SleepFadeAudioProcessor
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
 import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
@@ -130,6 +131,41 @@ internal class CrossfadeExoPlayerAdapter(
                 Logger.d(TAG, "Skip crossfade inside album: $skipCrossfadeInAlbum")
             }
         }
+        coroutineScope.launch {
+            dataStoreManager.headphoneCrossfeedEnabled.collect { enabled ->
+                internalHeadphoneCrossfeed = (enabled == DataStoreManager.TRUE)
+            }
+        }
+        coroutineScope.launch {
+            dataStoreManager.nightModeEnabled.collect { enabled ->
+                internalNightMode = (enabled == DataStoreManager.TRUE)
+            }
+        }
+        coroutineScope.launch {
+            dataStoreManager.monoAudioEnabled.collect { enabled ->
+                internalMonoAudio = (enabled == DataStoreManager.TRUE)
+            }
+        }
+        coroutineScope.launch {
+            dataStoreManager.audioBalance.collect { balance ->
+                internalAudioBalance = balance.coerceIn(-1f, 1f)
+            }
+        }
+        coroutineScope.launch {
+            dataStoreManager.chorusEnabled.collect { enabled ->
+                internalChorus = (enabled == DataStoreManager.TRUE)
+            }
+        }
+        coroutineScope.launch {
+            dataStoreManager.flangerEnabled.collect { enabled ->
+                internalFlanger = (enabled == DataStoreManager.TRUE)
+            }
+        }
+        coroutineScope.launch {
+            dataStoreManager.distortionEnabled.collect { enabled ->
+                internalDistortion = (enabled == DataStoreManager.TRUE)
+            }
+        }
     }
 
     // ========== State Management ==========
@@ -188,6 +224,27 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var internalSkipSilence = false
 
+    @Volatile
+    private var internalHeadphoneCrossfeed = false
+
+    @Volatile
+    private var internalNightMode = false
+
+    @Volatile
+    private var internalMonoAudio = false
+
+    @Volatile
+    private var internalAudioBalance = 0f
+
+    @Volatile
+    private var internalChorus = false
+
+    @Volatile
+    private var internalFlanger = false
+
+    @Volatile
+    private var internalDistortion = false
+
     // Position tracking - updated periodically, not on every query
     @Volatile
     private var cachedPosition = 0L
@@ -209,11 +266,6 @@ internal class CrossfadeExoPlayerAdapter(
     private var activePlayerListener: Player.Listener? = null
 
     // ========== Audio Focus (manual, session-scoped) — #2155 ==========
-    // The multi-player swap model means audio focus must NOT be tied to any single
-    // ExoPlayer: releasing the outgoing player would abandon focus, and the incoming
-    // player (built with handleAudioFocus=false) never re-requests it — the root cause
-    // of "music stops between tracks" (see androidx/media#2100). Instead we hold one
-    // app-level AudioFocusRequest at the adapter level so focus survives every swap.
 
     private val duckVolumeFactor = 0.2f
 
@@ -232,7 +284,6 @@ internal class CrossfadeExoPlayerAdapter(
         AudioManager.OnAudioFocusChangeListener { focusChange ->
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    // Don't fight the crossfade ramp; while crossfading it owns the volume.
                     if (!isCrossfading) currentPlayer?.volume = internalVolume
                     if (resumeOnFocusGain) {
                         resumeOnFocusGain = false
@@ -241,21 +292,17 @@ internal class CrossfadeExoPlayerAdapter(
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS -> {
-                    // Permanent loss (another app took over): pause and stop tracking focus.
                     resumeOnFocusGain = false
                     hasAudioFocus = false
                     pause()
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                    // Temporary loss (e.g. an incoming call): pause and remember to resume.
                     resumeOnFocusGain = internalState == InternalState.PLAYING
                     pause()
                 }
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    // Lower the volume instead of pausing (e.g. a navigation prompt).
-                    // Skip during crossfade — the ramp owns volume and would override this.
                     if (!isCrossfading) currentPlayer?.volume = internalVolume * duckVolumeFactor
                 }
             }
@@ -322,8 +369,6 @@ internal class CrossfadeExoPlayerAdapter(
     @Volatile
     private var djCrossfadeEnabled = true
 
-    // Whether video content plays as video (watch-video setting) — the same condition
-    // MergingMediaSourceFactory uses to build a merged audio+video source.
     @Volatile
     private var watchVideoEnabled = false
 
@@ -356,18 +401,13 @@ internal class CrossfadeExoPlayerAdapter(
     private var crossfadeFromIndex = -1
 
     // ========== Retry on Source Error ==========
-    // Track retry attempts per media item to avoid infinite retry loops
     private var retryCount = 0
     private var retryVideoId: String? = null
     private val maxRetryCount = 2
 
     // ========== AutoMix Metadata Cache ==========
-    // videoId -> audio analysis data from Tidal (populated externally when 320kbps stream is fetched)
     private val audioMetaCache = ConcurrentHashMap<String, SongAudioMeta>()
 
-    /**
-     * Update crossfade state and notify listeners when it changes.
-     */
     private fun setCrossfading(value: Boolean) {
         if (isCrossfading != value) {
             isCrossfading = value
@@ -389,24 +429,14 @@ internal class CrossfadeExoPlayerAdapter(
 
     // ========== ForwardingPlayer for MediaSession ==========
 
-    // Create an initial idle ExoPlayer for MediaSession to hold
     private val initialPlayerWithFilter = createExoPlayerInstance()
 
-    /**
-     * Stable [Player] reference for MediaSession.
-     * Delegates all calls to the currently active [ExoPlayer] instance.
-     * Updated via [DelegatingForwardingPlayer.swapDelegate] when the active player changes.
-     */
     val forwardingPlayer: DelegatingForwardingPlayer = DelegatingForwardingPlayer(initialPlayerWithFilter.player)
 
     init {
         currentPlayer = initialPlayerWithFilter.player
         currentPlayerFilter = initialPlayerWithFilter.filter
 
-        // Wire up playlist navigation so ForwardingPlayer (and thus MediaSession)
-        // can see the full playlist state instead of the single-item ExoPlayer state.
-        // Only navigation commands are overridden — NOT getMediaItemCount/getCurrentMediaItemIndex
-        // which must stay consistent with ExoPlayer's internal Timeline to avoid crashes.
         forwardingPlayer.playlistNavigationProvider =
             object : DelegatingForwardingPlayer.PlaylistNavigationProvider {
                 override fun hasNextMediaItem(): Boolean = this@CrossfadeExoPlayerAdapter.hasNextMediaItem()
@@ -431,20 +461,12 @@ internal class CrossfadeExoPlayerAdapter(
 
     // ========== Cast Remote Routing ==========
 
-    /**
-     * While a Cast session is active this holds the session-level [Player] (the unified
-     * CastPlayer wrapping [forwardingPlayer]): transport calls and position/state getters
-     * are routed to it, and playback-start requests are handed to [castPlaybackRouter]
-     * instead of the local ExoPlayer machinery. The playlist itself stays local — the
-     * receiver only ever sees a small resolved-URL window of it.
-     */
     @Volatile
     private var castRemotePlayer: Player? = null
 
     internal val isCastActive: Boolean
         get() = castRemotePlayer != null
 
-    /** Set by CastHandoffManager: (playlistIndex, startPositionMs, playWhenReady) -> load on receiver. */
     internal var castPlaybackRouter: ((Int, Long, Boolean) -> Unit)? = null
 
     internal fun setCastActive(
@@ -456,7 +478,6 @@ internal class CrossfadeExoPlayerAdapter(
             castRemotePlayer = remotePlayer
             Logger.w(TAG, "Cast session active on ${deviceName ?: "unknown device"} — local playback suspended")
             coroutineScope.launch {
-                // Kill anything that makes local noise or wastes battery while remote.
                 crossfadeJob?.cancel()
                 crossfadeJob = null
                 currentPlayerFilter?.enabled = false
@@ -480,7 +501,6 @@ internal class CrossfadeExoPlayerAdapter(
         }
     }
 
-    /** Remote queue advanced — keep the local playlist pointer and UI in sync. */
     internal fun notifyRemoteTransition(playlistIndex: Int) {
         if (!isCastActive || playlistIndex !in playlist.indices) return
         if (playlistIndex == localCurrentMediaItemIndex) return
@@ -504,29 +524,27 @@ internal class CrossfadeExoPlayerAdapter(
 
     // ========== ExoPlayer Instance Factory ==========
 
-    /**
-     * Result of creating an ExoPlayer instance, bundled with its per-player crossfade filter.
-     */
     private data class PlayerWithFilter(
         val player: ExoPlayer,
         val filter: CrossfadeFilterAudioProcessor,
     )
 
-    /**
-     * Create a new ExoPlayer instance with a per-player [CrossfadeFilterAudioProcessor].
-     *
-     * Each player gets its own filter instance so the fade-out player can have
-     * an independent low-pass filter while the fade-in player has a high-pass filter.
-     *
-     * Audio focus is NOT handled per-player: it is managed once at the adapter level
-     * (see the Audio Focus section) so it survives every player swap (#2155).
-     */
     private fun createExoPlayerInstance(): PlayerWithFilter {
         val crossfadeFilter = CrossfadeFilterAudioProcessor()
         val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
         val equalizer = EqualizerAudioProcessor { internalEqualizerCurve }
         val echo = EchoAudioProcessor { internalAudioEffects }
         val reverb = ConvolutionReverbAudioProcessor { internalAudioEffects }
+        val playbackEffects =
+            PlaybackEffectsAudioProcessor(
+                isCrossfeedEnabled = { internalHeadphoneCrossfeed },
+                isNightModeEnabled = { internalNightMode },
+                isMonoEnabled = { internalMonoAudio },
+                balanceProvider = { internalAudioBalance },
+                isChorusEnabled = { internalChorus },
+                isFlangerEnabled = { internalFlanger },
+                isDistortionEnabled = { internalDistortion },
+            )
 
         val perPlayerRenderers =
             object : DefaultRenderersFactory(context) {
@@ -541,7 +559,7 @@ internal class CrossfadeExoPlayerAdapter(
                         .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                         .setAudioProcessorChain(
                             DefaultAudioSink.DefaultAudioProcessorChain(
-                                arrayOf(equalizer, echo, reverb, crossfadeFilter, sleepFade),
+                                arrayOf(equalizer, echo, reverb, playbackEffects, crossfadeFilter, sleepFade),
                                 SilenceSkippingAudioProcessor(
                                     2_000_000,
                                     (20_000 / 2_000_000).toFloat(),
@@ -681,7 +699,8 @@ internal class CrossfadeExoPlayerAdapter(
             cachedPosition = positionMs
             return
         }
-        cachedPosition = positionMs
+        val safePos = positionMs.coerceAtLeast(0L)
+        cachedPosition = safePos
         coroutineScope.launch {
             if (isCrossfading) {
                 Logger.d(TAG, "seekTo: committing incoming (A+1) before seeking")
@@ -689,7 +708,13 @@ internal class CrossfadeExoPlayerAdapter(
             }
             currentPlayer?.let { player ->
                 try {
-                    player.seekTo(positionMs)
+                    player.seekTo(safePos)
+                    cachedPosition = safePos
+                    if (internalPlayWhenReady && !player.isPlaying) {
+                        requestAudioFocusInternal()
+                        player.play()
+                        transitionToState(InternalState.PLAYING)
+                    }
                 } catch (e: Exception) {
                     Logger.e(TAG, "Seek exception: ${e.message}", e)
                 }
@@ -1653,6 +1678,10 @@ internal class CrossfadeExoPlayerAdapter(
 
         setCrossfading(false)
         crossfadeFromIndex = -1
+
+        transitionToState(InternalState.PLAYING)
+        forwardingPlayer.notifyMediaItemChanged()
+        startPositionUpdates()
     }
 
     private fun isNextTrackVideo(): Boolean = watchVideoEnabled && playlist.getOrNull(getNextMediaItemIndex())?.isVideo() == true
@@ -1925,9 +1954,13 @@ internal class CrossfadeExoPlayerAdapter(
                     secondaryPlayerFilter?.enabled = false
                     currentPlayer?.playbackParameters =
                         PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
-                    nextPlayer.release()
-                    secondaryPlayer = null
-                    secondaryPlayerFilter = null
+                    if (nextPlayer !== currentPlayer) {
+                        nextPlayer.release()
+                    }
+                    if (secondaryPlayer === nextPlayer) {
+                        secondaryPlayer = null
+                        secondaryPlayerFilter = null
+                    }
                     setCrossfading(false)
                 }
             }
@@ -2324,7 +2357,7 @@ internal class CrossfadeExoPlayerAdapter(
                                 }
                             }
                         }
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                     }
 
                     delay(200)

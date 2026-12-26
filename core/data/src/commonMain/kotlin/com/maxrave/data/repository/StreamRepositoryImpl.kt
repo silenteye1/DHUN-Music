@@ -93,22 +93,28 @@ internal class StreamRepositoryImpl(
         muxed: Boolean,
     ): Flow<String?> =
         flow {
-            val itag =
+            val selectedAudioQuality =
                 if (isDownloading) {
-                    QUALITY.itagOf(dataStoreManager.downloadQuality.first())
+                    dataStoreManager.downloadQuality.first()
                 } else {
-                    QUALITY.itagOf(dataStoreManager.quality.first())
+                    dataStoreManager.mobileDataQuality.first().ifBlank {
+                        dataStoreManager.quality.first()
+                    }
+                }
+            val itag = QUALITY.itagOf(selectedAudioQuality)
+
+            val selectedVideoQuality =
+                if (isDownloading) {
+                    dataStoreManager.videoDownloadQuality.first()
+                } else {
+                    dataStoreManager.mobileDataVideoQuality.first().ifBlank {
+                        dataStoreManager.videoQuality.first()
+                    }
                 }
             val videoItag =
                 if (!muxed) {
                     VIDEO_QUALITY.itags.getOrNull(
-                        VIDEO_QUALITY.items.indexOf(
-                            if (isDownloading) {
-                                dataStoreManager.videoDownloadQuality.first()
-                            } else {
-                                dataStoreManager.videoQuality.first()
-                            },
-                        ),
+                        VIDEO_QUALITY.items.indexOf(selectedVideoQuality),
                     )
                         ?: ITAG.VIDEO_360P
                 } else {

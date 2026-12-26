@@ -109,6 +109,12 @@ interface PlaylistRepository {
         setVideoId: String,
     ): Flow<Resource<Boolean>>
 
+    fun moveSongInYouTubePlaylist(
+        playlistId: String,
+        videoId: String,
+        successorVideoId: String?,
+    ): Flow<Resource<Boolean>>
+
     fun deleteYouTubePlaylist(
         playlistId: String,
     ): Flow<Resource<Boolean>>

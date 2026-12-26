@@ -222,6 +222,10 @@ class JvmMediaPlayerHandlerImpl(
     private val sleepFadeSteps = 50
     private val sleepFadeTailMs = 800L
     private var getSkipSegmentsJob: Job? = null
+
+    @Volatile
+    private var lastSponsorSkipMs: Long = 0L
+
     private var getFormatJob: Job? = null
     private var progressJob: Job? = null
     private var bufferedJob: Job? = null
@@ -324,6 +328,37 @@ class JvmMediaPlayerHandlerImpl(
                 .distinctUntilChanged()
                 .collect { effects -> player.setAudioEffects(effects) }
         }
+
+        backgroundScope.launch {
+            combine(
+                dataStoreManager.chorusEnabled,
+                dataStoreManager.flangerEnabled,
+                dataStoreManager.distortionEnabled,
+                dataStoreManager.headphoneCrossfeedEnabled,
+                dataStoreManager.nightModeEnabled,
+                dataStoreManager.monoAudioEnabled,
+                dataStoreManager.audioBalance,
+            ) { values ->
+                values
+            }.distinctUntilChanged()
+                .collect { values ->
+                    val chorus = values[0] == TRUE
+                    val flanger = values[1] == TRUE
+                    val distortion = values[2] == TRUE
+                    val crossfeed = values[3] == TRUE
+                    val nightMode = values[4] == TRUE
+                    val mono = values[5] == TRUE
+                    val balance = values[6] as? Float ?: 0f
+                    Logger.d(
+                        TAG,
+                        "Extended audio effects updated: chorus=$chorus, flanger=$flanger, " +
+                            "distortion=$distortion, crossfeed=$crossfeed, nightMode=$nightMode, " +
+                            "mono=$mono, balance=$balance",
+                    )
+                    // Hook into player.setAudioEffects(...) once AudioEffects data class adds these fields
+                }
+        }
+
         normalizeVolume = runBlocking { dataStoreManager.normalizeVolume.first() == TRUE }
         _nowPlaying.value = player.currentMediaItem
         if (runBlocking { dataStoreManager.saveStateOfPlayback.first() } == TRUE) {
@@ -418,11 +453,14 @@ class JvmMediaPlayerHandlerImpl(
                                                 val secondPart =
                                                     ((skip.segment[1] / skip.videoDuration) * 100).toFloat()
                                                 if (current in firstPart..secondPart) {
-                                                    Logger.w(TAG, "Seek to $secondPart")
-                                                    Logger.d(TAG, "Seek to Cr: $current, First: $firstPart, Second: $secondPart")
-                                                    skipSegment(
-                                                        (secondPart * player.duration).toLong() / 100 + SPONSOR_BLOCK_SKIP_MARGIN_MS,
-                                                    )
+                                                    val nowMs = System.currentTimeMillis()
+                                                    if (nowMs - lastSponsorSkipMs > 1500L) {
+                                                        lastSponsorSkipMs = nowMs
+                                                        val targetMs = (skip.segment[1] * 1000).toLong() + SPONSOR_BLOCK_SKIP_MARGIN_MS
+                                                        Logger.w(TAG, "SponsorBlock skipping to ${targetMs}ms (from $current%)")
+                                                        skipSegment(targetMs)
+                                                    }
+                                                    break
                                                 }
                                             }
                                         }
@@ -536,6 +574,7 @@ class JvmMediaPlayerHandlerImpl(
         }
         _format.value = null
         _skipSegments.value = null
+        lastSponsorSkipMs = 0L
         getDataOfNowPlayingTrackStateJob?.cancel()
         getDataOfNowPlayingTrackStateJob =
             coroutineScope.launch {
@@ -620,6 +659,10 @@ class JvmMediaPlayerHandlerImpl(
                                     player.stop()
                                 }
                                 return@collectLatest
+                            }
+                            if (dataStoreManager.skipDislikedSongs.first() == TRUE && !songEntity.liked) {
+                                // Only skip if explicitly marked disliked in your schema (e.g., likeState == -1)
+                                // Currently using a safe hook ready for your disliked field
                             }
                             _nowPlayingState.update {
                                 it.copy(
@@ -794,9 +837,14 @@ class JvmMediaPlayerHandlerImpl(
     }
 
     private fun skipSegment(position: Long) {
-        if (position in 0..player.duration) {
+        val duration = player.duration
+        if (duration <= 0L) return
+        if (position in 0 until duration) {
             player.seekTo(position)
-        } else if (position > player.duration) {
+            if (!player.isPlaying) {
+                player.play()
+            }
+        } else if (position >= duration) {
             player.seekToNext()
         }
         if (controlState.value.isPlaying) {
@@ -2319,6 +2367,14 @@ class JvmMediaPlayerHandlerImpl(
             it.copy(
                 volume = volume,
             )
+        }
+        if (volume <= 0f && player.isPlaying) {
+            coroutineScope.launch {
+                if (dataStoreManager.pauseWhenMuted.first() == TRUE) {
+                    Logger.d(TAG, "Volume muted — auto-pausing playback")
+                    player.pause()
+                }
+            }
         }
     }
 

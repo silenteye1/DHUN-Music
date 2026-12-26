@@ -165,6 +165,7 @@ import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -546,6 +547,29 @@ fun SettingScreen(
     val autoBackupEnabled by viewModel.autoBackupEnabled.collectAsStateWithLifecycle()
     val enableLiquidGlass by viewModel.enableLiquidGlass.collectAsStateWithLifecycle()
     val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_DARK)
+    val textSize by sharedViewModel.getTextSize().collectAsStateWithLifecycle(DataStoreManager.TEXT_SIZE_DEFAULT)
+
+    // --- Batch Step 4: New Feature States ---
+    val mobileDataQuality by sharedViewModel.getMobileDataQuality().collectAsStateWithLifecycle(QUALITY.items[0].toString())
+    val mobileDataVideoQuality by sharedViewModel.getMobileDataVideoQuality().collectAsStateWithLifecycle("360p")
+    val smallerArtworkOnMobileData by remember { sharedViewModel.getSmallerArtworkOnMobileData().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val lyricsProviderOrder by sharedViewModel.getLyricsProviderOrder().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_LYRICS_ORDER)
+    val preferWordByWordLyrics by remember { sharedViewModel.getPreferWordByWordLyrics().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val chorusEnabled by remember { sharedViewModel.getChorusEnabled().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val flangerEnabled by remember { sharedViewModel.getFlangerEnabled().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val distortionEnabled by remember { sharedViewModel.getDistortionEnabled().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val headphoneCrossfeedEnabled by remember { sharedViewModel.getHeadphoneCrossfeedEnabled().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val nightModeEnabled by remember { sharedViewModel.getNightModeEnabled().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val monoAudioEnabled by remember { sharedViewModel.getMonoAudioEnabled().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val audioBalance by sharedViewModel.getAudioBalance().collectAsStateWithLifecycle(0f)
+    val skipDislikedSongs by remember { sharedViewModel.getSkipDislikedSongs().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val pauseWhenMuted by remember { sharedViewModel.getPauseWhenMuted().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val resumeLongTracks by remember { sharedViewModel.getResumeLongTracks().map { it == TRUE } }.collectAsStateWithLifecycle(true)
+    val secureDnsProvider by sharedViewModel.getSecureDnsProvider().collectAsStateWithLifecycle(DataStoreManager.SECURE_DNS_OFF)
+    val customSecureDnsUrl by sharedViewModel.getCustomSecureDnsUrl().collectAsStateWithLifecycle("")
+    val downloadedMusicOnly by remember { sharedViewModel.getDownloadedMusicOnly().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+    val autoDownloadPlaylistNewTracks by remember { sharedViewModel.getAutoDownloadPlaylistNewTracks().map { it == TRUE } }.collectAsStateWithLifecycle(false)
+
     val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
     val lyricsStyle by sharedViewModel.getLyricsStyle().collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
@@ -808,6 +832,35 @@ fun SettingScreen(
                                             val selected = state.selectOne?.getSelected()
                                             themeModeLabels.firstOrNull { it.second == selected }?.first?.let {
                                                 sharedViewModel.setThemeMode(it)
+                                            }
+                                        },
+                                    dismiss = runBlocking { getString(Res.string.cancel) },
+                                ),
+                            )
+                        },
+                    )
+                    val textSizeLabels =
+                        listOf(
+                            DataStoreManager.TEXT_SIZE_SMALL to "Small",
+                            DataStoreManager.TEXT_SIZE_DEFAULT to "Default",
+                            DataStoreManager.TEXT_SIZE_LARGE to "Large",
+                        )
+                    SettingItem(
+                        title = "Text size",
+                        subtitle = textSizeLabels.firstOrNull { it.first == textSize }?.second ?: "Default",
+                        onClick = {
+                            viewModel.setAlertData(
+                                SettingAlertState(
+                                    title = "Text size",
+                                    selectOne =
+                                        SettingAlertState.SelectData(
+                                            listSelect = textSizeLabels.map { (it.first == textSize) to it.second },
+                                        ),
+                                    confirm =
+                                        runBlocking { getString(Res.string.change) } to { state ->
+                                            val selected = state.selectOne?.getSelected()
+                                            textSizeLabels.firstOrNull { it.second == selected }?.first?.let {
+                                                sharedViewModel.setTextSize(it)
                                             }
                                         },
                                     dismiss = runBlocking { getString(Res.string.cancel) },
@@ -1139,6 +1192,123 @@ fun SettingScreen(
                         switch = (autoDownloadLikedSongs to { viewModel.setAutoDownloadLikedSongs(it) }),
                     )
                     SettingItem(
+                        title = "Mobile Data Audio Quality",
+                        subtitle = mobileDataQuality,
+                        smallSubtitle = true,
+                        onClick = {
+                            viewModel.setAlertData(
+                                SettingAlertState(
+                                    title = "Mobile Data Audio Quality",
+                                    selectOne =
+                                        SettingAlertState.SelectData(
+                                            listSelect = QUALITY.items.map { (it.toString() == mobileDataQuality) to it.toString() },
+                                        ),
+                                    confirm =
+                                        runBlocking { getString(Res.string.change) } to { state ->
+                                            state.selectOne?.getSelected()?.let { sharedViewModel.setMobileDataQuality(it) }
+                                        },
+                                    dismiss = runBlocking { getString(Res.string.cancel) },
+                                ),
+                            )
+                        },
+                    )
+                    SettingItem(
+                        title = "Mobile Data Video Quality",
+                        subtitle = mobileDataVideoQuality,
+                        smallSubtitle = true,
+                        onClick = {
+                            viewModel.setAlertData(
+                                SettingAlertState(
+                                    title = "Mobile Data Video Quality",
+                                    selectOne =
+                                        SettingAlertState.SelectData(
+                                            listSelect = VIDEO_QUALITY.items.map { (it.toString() == mobileDataVideoQuality) to it.toString() },
+                                        ),
+                                    confirm =
+                                        runBlocking { getString(Res.string.change) } to { state ->
+                                            state.selectOne?.getSelected()?.let { sharedViewModel.setMobileDataVideoQuality(it) }
+                                        },
+                                    dismiss = runBlocking { getString(Res.string.cancel) },
+                                ),
+                            )
+                        },
+                    )
+                    SettingItem(
+                        title = "Smaller Artwork on Mobile Data",
+                        subtitle = "Save data by loading lower-res album covers on cellular",
+                        smallSubtitle = true,
+                        switch = (smallerArtworkOnMobileData to { sharedViewModel.setSmallerArtworkOnMobileData(it) }),
+                    )
+                    SettingItem(
+                        title = "Downloaded Music Only",
+                        subtitle = "Restrict playback and browsing to offline downloaded tracks",
+                        smallSubtitle = true,
+                        switch = (downloadedMusicOnly to { sharedViewModel.setDownloadedMusicOnly(it) }),
+                    )
+                    SettingItem(
+                        title = "Auto-download New Playlist Tracks",
+                        subtitle = "Automatically download new songs added to downloaded playlists",
+                        smallSubtitle = true,
+                        switch = (autoDownloadPlaylistNewTracks to { sharedViewModel.setAutoDownloadPlaylistNewTracks(it) }),
+                    )
+                    val dnsOptions =
+                        listOf(
+                            DataStoreManager.SECURE_DNS_OFF to "Off (System Default)",
+                            DataStoreManager.SECURE_DNS_CLOUDFLARE to "Cloudflare (1.1.1.1)",
+                            DataStoreManager.SECURE_DNS_GOOGLE to "Google (8.8.8.8)",
+                            DataStoreManager.SECURE_DNS_ADGUARD to "AdGuard DNS",
+                            DataStoreManager.SECURE_DNS_CUSTOM to "Custom DoH URL",
+                        )
+                    SettingItem(
+                        title = "Secure DNS (DoH)",
+                        subtitle = dnsOptions.firstOrNull { it.first == secureDnsProvider }?.second ?: "Off",
+                        smallSubtitle = true,
+                        onClick = {
+                            viewModel.setAlertData(
+                                SettingAlertState(
+                                    title = "Secure DNS (DoH)",
+                                    selectOne =
+                                        SettingAlertState.SelectData(
+                                            listSelect = dnsOptions.map { (it.first == secureDnsProvider) to it.second },
+                                        ),
+                                    confirm =
+                                        runBlocking { getString(Res.string.change) } to { state ->
+                                            val selected = state.selectOne?.getSelected()
+                                            dnsOptions.firstOrNull { it.second == selected }?.first?.let {
+                                                sharedViewModel.setSecureDnsProvider(it)
+                                            }
+                                        },
+                                    dismiss = runBlocking { getString(Res.string.cancel) },
+                                ),
+                            )
+                        },
+                    )
+                    if (secureDnsProvider == DataStoreManager.SECURE_DNS_CUSTOM) {
+                        SettingItem(
+                            title = "Custom Secure DNS URL",
+                            subtitle = customSecureDnsUrl.ifEmpty { "https://dns.example.com/dns-query" },
+                            smallSubtitle = true,
+                            onClick = {
+                                viewModel.setAlertData(
+                                    SettingAlertState(
+                                        title = "Custom Secure DNS URL",
+                                        message = "Enter DNS-over-HTTPS (DoH) endpoint URL:",
+                                        textField =
+                                            SettingAlertState.TextFieldData(
+                                                label = "DoH URL",
+                                                value = customSecureDnsUrl,
+                                            ),
+                                        confirm =
+                                            runBlocking { getString(Res.string.save) } to { state ->
+                                                sharedViewModel.setCustomSecureDnsUrl(state.textField?.value ?: "")
+                                            },
+                                        dismiss = runBlocking { getString(Res.string.cancel) },
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                    SettingItem(
                         title = stringResource(Res.string.play_video_for_video_track_instead_of_audio_only),
                         subtitle = stringResource(Res.string.such_as_music_video_lyrics_video_podcasts_and_more),
                         smallSubtitle = true,
@@ -1379,6 +1549,92 @@ fun SettingScreen(
                         ReverbSection()
                     }
                     SettingItem(
+                        title = "Chorus",
+                        subtitle = "Add subtle width and doubling effect",
+                        smallSubtitle = true,
+                        switch = (chorusEnabled to { sharedViewModel.setChorusEnabled(it) }),
+                    )
+                    SettingItem(
+                        title = "Flanger",
+                        subtitle = "Sweeping modulation audio effect",
+                        smallSubtitle = true,
+                        switch = (flangerEnabled to { sharedViewModel.setFlangerEnabled(it) }),
+                    )
+                    SettingItem(
+                        title = "Distortion",
+                        subtitle = "Warm overdrive saturation effect",
+                        smallSubtitle = true,
+                        switch = (distortionEnabled to { sharedViewModel.setDistortionEnabled(it) }),
+                    )
+                    SettingItem(
+                        title = "Headphone Crossfeed",
+                        subtitle = "Natural speaker-like stereo imaging for headphones",
+                        smallSubtitle = true,
+                        switch = (headphoneCrossfeedEnabled to { sharedViewModel.setHeadphoneCrossfeedEnabled(it) }),
+                    )
+                    SettingItem(
+                        title = "Night Mode",
+                        subtitle = "Compress dynamic range for quieter listening",
+                        smallSubtitle = true,
+                        switch = (nightModeEnabled to { sharedViewModel.setNightModeEnabled(it) }),
+                    )
+                    SettingItem(
+                        title = "Mono Audio",
+                        subtitle = "Combine left and right channels into one",
+                        smallSubtitle = true,
+                        switch = (monoAudioEnabled to { sharedViewModel.setMonoAudioEnabled(it) }),
+                    )
+                    val balanceOptions =
+                        listOf(
+                            -1.0f to "Full Left",
+                            -0.5f to "Slightly Left",
+                            0.0f to "Center",
+                            0.5f to "Slightly Right",
+                            1.0f to "Full Right",
+                        )
+                    SettingItem(
+                        title = "Audio Balance (L/R)",
+                        subtitle = balanceOptions.minByOrNull { abs(it.first - audioBalance) }?.second ?: "Center",
+                        smallSubtitle = true,
+                        onClick = {
+                            viewModel.setAlertData(
+                                SettingAlertState(
+                                    title = "Audio Balance (L/R)",
+                                    selectOne =
+                                        SettingAlertState.SelectData(
+                                            listSelect = balanceOptions.map { (abs(it.first - audioBalance) < 0.1f) to it.second },
+                                        ),
+                                    confirm =
+                                        runBlocking { getString(Res.string.change) } to { state ->
+                                            val selected = state.selectOne?.getSelected()
+                                            balanceOptions.firstOrNull { it.second == selected }?.first?.let {
+                                                sharedViewModel.setAudioBalance(it)
+                                            }
+                                        },
+                                    dismiss = runBlocking { getString(Res.string.cancel) },
+                                ),
+                            )
+                        },
+                    )
+                    SettingItem(
+                        title = "Skip Disliked Songs",
+                        subtitle = "Automatically skip tracks you have disliked",
+                        smallSubtitle = true,
+                        switch = (skipDislikedSongs to { sharedViewModel.setSkipDislikedSongs(it) }),
+                    )
+                    SettingItem(
+                        title = "Pause When Muted",
+                        subtitle = "Automatically pause playback when media volume hits zero",
+                        smallSubtitle = true,
+                        switch = (pauseWhenMuted to { sharedViewModel.setPauseWhenMuted(it) }),
+                    )
+                    SettingItem(
+                        title = "Resume Long Tracks",
+                        subtitle = "Remember playback position for podcasts and long mixes",
+                        smallSubtitle = true,
+                        switch = (resumeLongTracks to { sharedViewModel.setResumeLongTracks(it) }),
+                    )
+                    SettingItem(
                         title = stringResource(Res.string.crossfade),
                         subtitle = if (castState.isRemote) stringResource(Res.string.not_available_while_casting) else stringResource(Res.string.crossfade_description),
                         smallSubtitle = true,
@@ -1532,6 +1788,38 @@ fun SettingScreen(
                                 ),
                             )
                         },
+                    )
+                    SettingItem(
+                        title = "Lyrics Provider Priority",
+                        subtitle = lyricsProviderOrder,
+                        smallSubtitle = true,
+                        onClick = {
+                            viewModel.setAlertData(
+                                SettingAlertState(
+                                    title = "Lyrics Provider Priority",
+                                    message = "Comma-separated order (e.g. better_lyrics,lrclib,simpmusic,kugou,netease,lrc_red,youtube):",
+                                    textField =
+                                        SettingAlertState.TextFieldData(
+                                            label = "Provider Order",
+                                            value = lyricsProviderOrder,
+                                        ),
+                                    confirm =
+                                        runBlocking { getString(Res.string.save) } to { state ->
+                                            val value = state.textField?.value?.trim().orEmpty()
+                                            sharedViewModel.setLyricsProviderOrder(
+                                                value.ifEmpty { DataStoreManager.DEFAULT_LYRICS_ORDER },
+                                            )
+                                        },
+                                    dismiss = runBlocking { getString(Res.string.cancel) },
+                                ),
+                            )
+                        },
+                    )
+                    SettingItem(
+                        title = "Prefer Word-by-Word Lyrics",
+                        subtitle = "Prioritize rich word-synced lyrics when available",
+                        smallSubtitle = true,
+                        switch = (preferWordByWordLyrics to { sharedViewModel.setPreferWordByWordLyrics(it) }),
                     )
                     val romanizationLabels =
                         listOf(

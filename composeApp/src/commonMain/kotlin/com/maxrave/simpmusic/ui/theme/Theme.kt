@@ -1,20 +1,22 @@
 package com.maxrave.simpmusic.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material.ripple.RippleAlpha
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import com.maxrave.domain.manager.DataStoreManager
@@ -122,8 +124,9 @@ fun AppTheme(
     themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
     customThemeColor: Color? = null,
     liquidGlassEnabled: Boolean = true,
+    textSize: String = DataStoreManager.TEXT_SIZE_DEFAULT,
     content:
-        @Composable()
+    @Composable()
         () -> Unit,
 ) {
     val isDark = isDarkTheme(themeMode)
@@ -163,11 +166,26 @@ fun AppTheme(
                 style = PaletteStyle.TonalSpot,
             )
         }
+
+    val currentDensity = LocalDensity.current
+    val fontScaleMultiplier =
+        when (textSize) {
+            DataStoreManager.TEXT_SIZE_SMALL -> 0.85f
+            DataStoreManager.TEXT_SIZE_LARGE -> 1.15f
+            else -> 1.0f
+        }
+    val scaledDensity =
+        Density(
+            density = currentDensity.density,
+            fontScale = currentDensity.fontScale * fontScaleMultiplier,
+        )
+
     SystemBarAppearanceEffect(isDark)
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         content = {
             CompositionLocalProvider(
+                LocalDensity provides scaledDensity,
                 LocalRippleConfiguration provides SoftRippleConfiguration,
                 LocalContentColor provides colorScheme.onSurfaceVariant,
                 LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
