@@ -741,12 +741,9 @@ internal class MediaServiceHandlerImpl(
                 }
                 if (id.isBlank() || id.startsWith("content://") || id.startsWith("file://")) return@launch
 
-                val cachedSong = nowPlayingState.value.songEntity?.takeIf { it.videoId == id }
+                // Prefer the latest in-memory controlState/nowPlayingState value so rapid toggles reflect immediately
                 val isLikedStatus =
-                    cachedSong?.liked
-                        ?: withContext(Dispatchers.IO) {
-                            songRepository.getSongById(id).singleOrNull()?.liked
-                        }
+                    nowPlayingState.value.songEntity?.takeIf { it.videoId == id }?.liked
                         ?: _controlState.value.isLiked
 
                 if (_controlState.value.isLiked != isLikedStatus) {
@@ -966,12 +963,10 @@ internal class MediaServiceHandlerImpl(
                 }
 
                 val currentLiked = nowPlayingState.value.songEntity?.liked
-                    ?: controlState.first().isLiked
+                    ?: _controlState.value.isLiked
                 val targetLiked = !currentLiked
 
-                _controlState.update { it.copy(isLiked = targetLiked) }
-                updateNotification()
-
+                // 1. Update Now Playing state FIRST so UI & notification read the new value
                 _nowPlayingState.update { current ->
                     current.copy(
                         songEntity = current.songEntity?.copy(
@@ -981,12 +976,17 @@ internal class MediaServiceHandlerImpl(
                     )
                 }
 
+                // 2. Update ControlState & trigger notification immediately
+                _controlState.update { it.copy(isLiked = targetLiked) }
+                updateNotification()
+
                 android.widget.Toast.makeText(
                     context,
                     if (targetLiked) "Added to Liked Songs" else "Removed from Liked Songs",
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
 
+                // 3. Persist to DB and YouTube in background
                 withContext(Dispatchers.IO) {
                     songRepository.updateLikeStatus(
                         id,
@@ -1008,7 +1008,16 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun like(liked: Boolean) {
-        _controlState.value = _controlState.value.copy(isLiked = liked)
+        _nowPlayingState.update { current ->
+            current.copy(
+                songEntity = current.songEntity?.copy(
+                    liked = liked,
+                    likeStatus = if (liked) "LIKE" else "INDIFFERENT",
+                ),
+            )
+        }
+        _controlState.update { it.copy(isLiked = liked) }
+        updateNotification()
     }
 
     override fun resetSongAndQueue() {
@@ -2519,7 +2528,8 @@ internal class MediaServiceHandlerImpl(
         currentPositionMillis: Long,
     ) {
         coroutineScope.launch {
-            if (dataStoreManager.localTrackingEnabled.first() != TRUE) return@launch
+            // Forced ON: bypassed localTrackingEnabled check
+            if (song.durationSeconds <= 0) return@launch
             val percent = (currentPositionMillis / (song.durationSeconds * 1000f))
             if (percent < 0.2f) return@launch
             analyticsRepository

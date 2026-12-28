@@ -2478,15 +2478,12 @@ fun NowPlayingContentSpotify(
                         }
                         Spacer(modifier = Modifier.width(15.dp))
                         HeartCheckBox(
-                            checked = if (state.isUserLoggedIn) state.likeStatus else state.controllerState.isLiked,
+                            checked = state.controllerState.isLiked,
                             size = 30,
                         ) {
-                            if (state.isUserLoggedIn) {
-                                actions.onAddToYouTubeLiked()
-                            } else {
-                                actions.onUIEvent(UIEvent.ToggleLike)
-                            }
+                            actions.onUIEvent(UIEvent.ToggleLike)
                         }
+
                         Spacer(modifier = Modifier.width(15.dp))
                         Crossfade(targetState = state.timelineState.loading, label = "") {
                             if (it) {
@@ -2694,14 +2691,10 @@ private fun NowPlayingTrackInfoRow(
         Spacer(modifier = Modifier.size(16.dp))
 
         HeartCheckBox(
-            checked = if (state.isUserLoggedIn) state.likeStatus else state.controllerState.isLiked,
+            checked = state.controllerState.isLiked,
             size = 32,
         ) {
-            if (state.isUserLoggedIn) {
-                actions.onAddToYouTubeLiked()
-            } else {
-                actions.onUIEvent(UIEvent.ToggleLike)
-            }
+            actions.onUIEvent(UIEvent.ToggleLike)
         }
     }
 }

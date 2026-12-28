@@ -405,10 +405,28 @@ fun HomeScreen(
     val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
+    var autoRetryCount by rememberSaveable { mutableIntStateOf(0) }
+    var showOfflineError by remember { mutableStateOf(false) }
     val chipRowState = rememberScrollState()
     val params by viewModel.params.collectAsStateWithLifecycle()
     val homeListState by viewModel.homeListState.collectAsStateWithLifecycle()
     val continuation by viewModel.continuation.collectAsStateWithLifecycle()
+
+    LaunchedEffect(loading, homeData.isEmpty()) {
+        if (!loading && homeData.isEmpty()) {
+            if (autoRetryCount < 2) {
+                showOfflineError = false
+                delay(1500L)
+                autoRetryCount++
+                viewModel.getHomeItemList(params)
+            } else {
+                showOfflineError = true
+            }
+        } else if (homeData.isNotEmpty()) {
+            autoRetryCount = 0
+            showOfflineError = false
+        }
+    }
 
     // Podcast Channels state
     val podcastChannels by viewModel.podcastChannels.collectAsStateWithLifecycle()
@@ -448,6 +466,8 @@ fun HomeScreen(
 
     val onRefresh: () -> Unit = {
         isRefreshing = true
+        autoRetryCount = 0
+        showOfflineError = false
         viewModel.getHomeItemList(params)
         if (params == HOME_PARAMS_PODCASTS) {
             viewModel.searchPodcastChannels(podcastChannelQuery)
@@ -700,16 +720,42 @@ fun HomeScreen(
             Crossfade(targetState = loading, label = "Home Shimmer") { loadingState ->
                 if (!loadingState) {
                     if (homeData.isEmpty()) {
-                        OfflineErrorState(
-                            onRetry = onRefresh,
-                            onOpenDownloaded = {
-                                navController.navigate(
-                                    LibraryDynamicPlaylistDestination(
-                                        type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
+                        if (showOfflineError) {
+                            OfflineErrorState(
+                                onRetry = {
+                                    autoRetryCount = 0
+                                    showOfflineError = false
+                                    onRefresh()
+                                },
+                                onOpenDownloaded = {
+                                    navController.navigate(
+                                        LibraryDynamicPlaylistDestination(
+                                            type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
+                                        ),
+                                    )
+                                },
+                            )
+                        } else {
+                            // Auto-retry chal raha hai — tab tak shimmer dikhao, false error nahi
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp),
+                            ) {
+                                Spacer(
+                                    Modifier.height(
+                                        if (topAppBarHeightPx > 0) {
+                                            with(localDensity) { topAppBarHeightPx.toDp() + 14.dp }
+                                        } else {
+                                            165.dp
+                                        },
                                     ),
                                 )
-                            },
-                        )
+                                HomeSectionCard(backdrop = backdrop) {
+                                    HomeShimmer()
+                                }
+                            }
+                        }
                         return@Crossfade
                     }
 

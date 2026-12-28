@@ -2073,35 +2073,10 @@ class SharedViewModel(
 
     fun addToYouTubeLiked() {
         viewModelScope.launch {
-            val videoId = mediaPlayerHandler.nowPlaying.first()?.mediaId
-            if (videoId != null) {
-                val like = likeStatus.value
-                if (!like) {
-                    songRepository
-                        .addToYouTubeLiked(videoId)
-                        .collect { response ->
-                            if (response == 200) {
-                                makeToast(getString(Res.string.added_to_youtube_liked))
-                                getLikeStatus(videoId)
-                            } else {
-                                makeToast(getString(Res.string.error))
-                            }
-                        }
-                } else {
-                    songRepository
-                        .removeFromYouTubeLiked(videoId)
-                        .collect { response ->
-                            if (response == 200) {
-                                makeToast(getString(Res.string.removed_from_youtube_liked))
-                                getLikeStatus(videoId)
-                            } else {
-                                makeToast(getString(Res.string.error))
-                            }
-                        }
-                }
-            }
+            mediaPlayerHandler.onPlayerEvent(PlayerEvent.ToggleLike)
         }
     }
+
 
     fun getTranslucentBottomBar() = dataStoreManager.translucentBottomBar
 

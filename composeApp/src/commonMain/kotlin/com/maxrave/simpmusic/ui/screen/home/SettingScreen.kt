@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -134,6 +135,7 @@ import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
+import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.DiscordLoginDestination
@@ -633,6 +635,100 @@ fun SettingScreen(
 
     val settingListState = rememberLazyListState()
 
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val sectionIndexMap = remember {
+        mapOf(
+            SettingSection.ACCOUNTS to 1,
+            SettingSection.USER_INTERFACE to 2,
+            SettingSection.CONTENT_PREFERENCES to 3,
+            SettingSection.AUDIO_PLAYBACK to 4,
+            SettingSection.LYRICS_AI to 5,
+            SettingSection.STORAGE_BACKUP to 6,
+            SettingSection.ABOUT to 7,
+        )
+    }
+
+    val searchableSettings = remember {
+        listOf(
+            Triple("YouTube Account", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+            Triple("Sync Follow with YouTube", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+            Triple("Send back listening data to Google", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+            Triple("Spotify Login / Lyrics / Canvas", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+            Triple("Animated Artwork", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+            Triple("Discord Rich Presence", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+            Triple("Last.fm Scrobbling", "Accounts & Linked Services", SettingSection.ACCOUNTS),
+
+            Triple("Theme (Dark / Light / System)", "Interface", SettingSection.USER_INTERFACE),
+            Triple("Text size", "Interface", SettingSection.USER_INTERFACE),
+            Triple("Lyrics style", "Interface", SettingSection.USER_INTERFACE),
+            Triple("Theme color / Custom color", "Interface", SettingSection.USER_INTERFACE),
+            Triple("Custom Wallpaper", "Interface", SettingSection.USER_INTERFACE),
+            Triple("Translucent bottom navigation bar", "Interface", SettingSection.USER_INTERFACE),
+            Triple("Liquid glass effect", "Interface", SettingSection.USER_INTERFACE),
+
+            Triple("Language", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Content Country (India / US)", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Audio Quality / Download Quality", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Video Quality", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Auto download liked songs", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Mobile Data Audio & Video Quality", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Downloaded Music Only", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Secure DNS (DoH)", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Radio audio only", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Play explicit content", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("SponsorBlock", "Content", SettingSection.CONTENT_PREFERENCES),
+            Triple("Proxy", "Content", SettingSection.CONTENT_PREFERENCES),
+
+            Triple("Normalize Volume", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Skip Silent", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Equalizer", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Delay & Reverb", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Chorus / Flanger / Distortion", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Headphone Crossfeed", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Night Mode / Mono Audio", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Audio Balance (L/R)", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Skip Disliked Songs", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Crossfade / DJ Mode", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Save Playback State / Last Played", "Playback", SettingSection.AUDIO_PLAYBACK),
+            Triple("Kill service on exit / Keep alive", "Playback", SettingSection.AUDIO_PLAYBACK),
+
+            Triple("Main Lyrics Provider", "Lyrics & AI", SettingSection.LYRICS_AI),
+            Triple("Lyrics Provider Priority", "Lyrics & AI", SettingSection.LYRICS_AI),
+            Triple("Prefer Word-by-Word Lyrics", "Lyrics & AI", SettingSection.LYRICS_AI),
+            Triple("Lyrics Romanization", "Lyrics & AI", SettingSection.LYRICS_AI),
+            Triple("Translation Language", "Lyrics & AI", SettingSection.LYRICS_AI),
+            Triple("AI Provider / API Key / Model ID", "Lyrics & AI", SettingSection.LYRICS_AI),
+            Triple("Use AI Lyric Translation", "Lyrics & AI", SettingSection.LYRICS_AI),
+
+            Triple("Player Cache / Downloaded Cache", "Storage & Backup", SettingSection.STORAGE_BACKUP),
+            Triple("Thumbnail Cache / Limit Cache", "Storage & Backup", SettingSection.STORAGE_BACKUP),
+            Triple("Auto Backup / Backup / Restore", "Storage & Backup", SettingSection.STORAGE_BACKUP),
+            Triple("Import playlists / Spotify Playlist", "Storage & Backup", SettingSection.STORAGE_BACKUP),
+            Triple("Clear listening history", "Storage & Backup", SettingSection.STORAGE_BACKUP),
+
+            Triple("Version", "About us", SettingSection.ABOUT),
+            Triple("Check for update", "About us", SettingSection.ABOUT),
+            Triple("Source Code / Supported Links", "About us", SettingSection.ABOUT),
+            Triple("Clear Downloaded Update", "About us", SettingSection.ABOUT),
+            Triple("Third party libraries", "About us", SettingSection.ABOUT),
+        )
+    }
+
+    val filteredSearchResults by remember(searchQuery) {
+        derivedStateOf {
+            if (searchQuery.isBlank()) {
+                emptyList()
+            } else {
+                searchableSettings.filter {
+                    it.first.contains(searchQuery, ignoreCase = true) ||
+                        it.second.contains(searchQuery, ignoreCase = true)
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1084,7 +1180,7 @@ fun SettingScreen(
                                         ),
                                     confirm =
                                         runBlocking { getString(Res.string.change) } to { state ->
-                                            viewModel.changeLocation(state.selectOne?.getSelected() ?: "US")
+                                            viewModel.changeLocation(state.selectOne?.getSelected() ?: "IN")
                                         },
                                     dismiss = runBlocking { getString(Res.string.cancel) },
                                 ),
@@ -2242,32 +2338,131 @@ fun SettingScreen(
                         shape = headerCapsuleShape,
                     ),
             ) {
-                TopAppBar(
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    title = {
-                        Text(
-                            text = stringResource(Res.string.settings),
-                            style = typo().titleMedium,
-                            color = Color.White,
-                        )
-                    },
-                    navigationIcon = {
-                        Box(Modifier.padding(horizontal = 6.dp)) {
-                            RippleIconButton(
-                                SimpIcons.ArrowBackIosNew,
-                                Modifier.size(32.dp),
-                                true,
-                                tint = Color.White,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TopAppBar(
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        title = {
+                            if (isSearchActive) {
+                                TextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = {
+                                        Text(
+                                            text = "Search settings...",
+                                            style = typo().bodyMedium,
+                                            color = Color.White.copy(alpha = 0.6f),
+                                        )
+                                    },
+                                    singleLine = true,
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent,
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        cursorColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(Res.string.settings),
+                                    style = typo().titleMedium,
+                                    color = Color.White,
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            Box(Modifier.padding(horizontal = 6.dp)) {
+                                RippleIconButton(
+                                    SimpIcons.ArrowBackIosNew,
+                                    Modifier.size(32.dp),
+                                    true,
+                                    tint = Color.White,
+                                ) {
+                                    if (isSearchActive) {
+                                        isSearchActive = false
+                                        searchQuery = ""
+                                    } else {
+                                        navController.navigateUp()
+                                    }
+                                }
+                            }
+                        },
+                        actions = {
+                            Box(Modifier.padding(horizontal = 6.dp)) {
+                                RippleIconButton(
+                                    if (isSearchActive) SimpIcons.Close else SimpIcons.Search,
+                                    Modifier.size(32.dp),
+                                    true,
+                                    tint = Color.White,
+                                ) {
+                                    if (isSearchActive) {
+                                        if (searchQuery.isNotEmpty()) {
+                                            searchQuery = ""
+                                        } else {
+                                            isSearchActive = false
+                                        }
+                                    } else {
+                                        isSearchActive = true
+                                    }
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent,
+                        ),
+                    )
+
+                    AnimatedVisibility(visible = isSearchActive && searchQuery.isNotBlank()) {
+                        if (filteredSearchResults.isEmpty()) {
+                            Text(
+                                text = "No matching setting found",
+                                style = typo().bodySmall,
+                                color = Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .padding(bottom = 8.dp),
                             ) {
-                                navController.navigateUp()
+                                items(filteredSearchResults) { (title, sectionName, section) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                expandedSection = section
+                                                isSearchActive = false
+                                                searchQuery = ""
+                                                coroutineScope.launch {
+                                                    sectionIndexMap[section]?.let { targetIndex ->
+                                                        settingListState.animateScrollToItem(targetIndex)
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            style = typo().bodyMedium,
+                                            color = Color.White,
+                                        )
+                                        Text(
+                                            text = sectionName,
+                                            style = typo().bodySmall,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                                        )
+                                    }
+                                }
                             }
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
-                )
+                    }
+                }
             }
         }
     }

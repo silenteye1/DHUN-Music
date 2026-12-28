@@ -49,18 +49,9 @@ internal class SearchRepositoryImpl(
         flow {
             runCatching {
                 val cleanQuery = query.trim()
-                val isFreshness = cleanQuery.contains("new", ignoreCase = true) ||
-                    cleanQuery.contains("latest", ignoreCase = true) ||
-                    cleanQuery.contains("recent", ignoreCase = true)
-
-                val targetQuery = if (isFreshness && !cleanQuery.contains("2026") && !cleanQuery.contains("2025")) {
-                    "$cleanQuery 2026"
-                } else {
-                    cleanQuery
-                }
 
                 youTube
-                    .search(targetQuery, YouTube.SearchFilter.FILTER_SONG)
+                    .search(cleanQuery, YouTube.SearchFilter.FILTER_SONG)
                     .onSuccess { result ->
                         val listSongs: ArrayList<SongsResult> = arrayListOf()
                         var countinueParam = result.continuation
@@ -68,8 +59,7 @@ internal class SearchRepositoryImpl(
                             listSongs.addAll(list)
                         }
                         var count = 0
-                        val maxContinuation = if (isFreshness) 3 else 2
-                        while (count < maxContinuation && countinueParam != null) {
+                        while (count < 2 && countinueParam != null) {
                             youTube
                                 .searchContinuation(countinueParam)
                                 .onSuccess { values ->
@@ -81,52 +71,58 @@ internal class SearchRepositoryImpl(
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")
                                     countinueParam = null
-                                    count++
                                 }
                         }
 
-                        val processedSongs = filterAndRankSongs(query, listSongs)
-                        emit(Resource.Success<ArrayList<SongsResult>>(ArrayList(processedSongs)))
+                        // Exact YouTube order, only remove duplicate videoIds
+                        val uniqueSongs = ArrayList(listSongs.distinctBy { it.videoId })
+                        emit(Resource.Success<ArrayList<SongsResult>>(uniqueSongs))
                     }.onFailure { e ->
                         Logger.d("Search", "Error: ${e.message}")
                         emit(Resource.Error<ArrayList<SongsResult>>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataSong crash: ${e.message}")
+                emit(Resource.Error<ArrayList<SongsResult>>(e.message ?: "Song search error"))
             }
         }.flowOn(Dispatchers.IO)
 
     override fun getSearchDataVideo(query: String): Flow<Resource<ArrayList<VideosResult>>> =
         flow {
+            val cleanQuery = query.trim()
             runCatching {
-                youTube
-                    .search(query, YouTube.SearchFilter.FILTER_VIDEO)
-                    .onSuccess { result ->
-                        val listSongs: ArrayList<VideosResult> = arrayListOf()
-                        var countinueParam = result.continuation
-                        parseSearchVideo(result).let { list ->
-                            listSongs.addAll(list)
-                        }
-                        var count = 0
-                        while (count < 2 && countinueParam != null) {
-                            youTube
-                                .searchContinuation(countinueParam)
-                                .onSuccess { values ->
-                                    parseSearchVideo(values).let { list ->
-                                        listSongs.addAll(list)
-                                    }
-                                    count++
-                                    countinueParam = values.continuation
-                                }.onFailure {
-                                    Logger.e("Continue", "Error: ${it.message}")
-                                    countinueParam = null
-                                    count++
-                                }
-                        }
-
-                        emit(Resource.Success<ArrayList<VideosResult>>(listSongs))
-                    }.onFailure { e ->
-                        Logger.d("Search", "Error: ${e.message}")
-                        emit(Resource.Error<ArrayList<VideosResult>>(e.message.toString()))
+                val webRes = youTube.searchWeb(cleanQuery)
+                webRes.onFailure { e ->
+                    Logger.e("Search", "searchWeb failed for '$cleanQuery': ${e.message}")
+                }
+                val webResult = webRes.getOrNull()
+                val webVideos =
+                    if (webResult != null) {
+                        ArrayList(parseSearchVideo(webResult).distinctBy { it.videoId })
+                    } else {
+                        arrayListOf()
                     }
+
+                if (webVideos.isNotEmpty()) {
+                    emit(Resource.Success<ArrayList<VideosResult>>(webVideos))
+                    return@flow
+                }
+
+                // Fallback: agar searchWeb fail ya empty ho, toh YouTube Music video filter use karo
+                Logger.w("Search", "searchWeb empty/failed for '$cleanQuery', falling back to FILTER_VIDEO")
+                youTube
+                    .search(cleanQuery, YouTube.SearchFilter.FILTER_VIDEO)
+                    .onSuccess { result ->
+                        val listVideos: ArrayList<VideosResult> = arrayListOf()
+                        parseSearchVideo(result).let { listVideos.addAll(it) }
+                        emit(Resource.Success<ArrayList<VideosResult>>(ArrayList(listVideos.distinctBy { it.videoId })))
+                    }.onFailure { e ->
+                        Logger.e("Search", "Fallback video search error: ${e.message}")
+                        emit(Resource.Error<ArrayList<VideosResult>>(e.message ?: "Video search failed"))
+                    }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataVideo crash: ${e.message}")
+                emit(Resource.Error<ArrayList<VideosResult>>(e.message ?: "Video search error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -155,7 +151,6 @@ internal class SearchRepositoryImpl(
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")
                                     countinueParam = null
-                                    count++
                                 }
                         }
                         emit(Resource.Success<ArrayList<PlaylistsResult>>(listPlaylist))
@@ -163,6 +158,9 @@ internal class SearchRepositoryImpl(
                         Logger.d("Search", "Error: ${e.message}")
                         emit(Resource.Error<ArrayList<PlaylistsResult>>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataPodcast crash: ${e.message}")
+                emit(Resource.Error<ArrayList<PlaylistsResult>>(e.message ?: "Podcast search error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -190,7 +188,6 @@ internal class SearchRepositoryImpl(
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")
                                     countinueParam = null
-                                    count++
                                 }
                         }
                         emit(Resource.Success<ArrayList<PlaylistsResult>>(listPlaylist))
@@ -198,6 +195,9 @@ internal class SearchRepositoryImpl(
                         Logger.d("Search", "Error: ${e.message}")
                         emit(Resource.Error<ArrayList<PlaylistsResult>>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataFeaturedPlaylist crash: ${e.message}")
+                emit(Resource.Error<ArrayList<PlaylistsResult>>(e.message ?: "Featured playlist search error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -225,7 +225,6 @@ internal class SearchRepositoryImpl(
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")
                                     countinueParam = null
-                                    count++
                                 }
                         }
                         emit(Resource.Success<ArrayList<ArtistsResult>>(listArtist))
@@ -233,6 +232,9 @@ internal class SearchRepositoryImpl(
                         Logger.d("Search", "Error: ${e.message}")
                         emit(Resource.Error<ArrayList<ArtistsResult>>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataArtist crash: ${e.message}")
+                emit(Resource.Error<ArrayList<ArtistsResult>>(e.message ?: "Artist search error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -260,7 +262,6 @@ internal class SearchRepositoryImpl(
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")
                                     countinueParam = null
-                                    count++
                                 }
                         }
                         emit(Resource.Success<ArrayList<AlbumsResult>>(listAlbum))
@@ -268,6 +269,9 @@ internal class SearchRepositoryImpl(
                         Logger.d("Search", "Error: ${e.message}")
                         emit(Resource.Error<ArrayList<AlbumsResult>>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataAlbum crash: ${e.message}")
+                emit(Resource.Error<ArrayList<AlbumsResult>>(e.message ?: "Album search error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -295,7 +299,6 @@ internal class SearchRepositoryImpl(
                                 }.onFailure {
                                     Logger.e("Continue", "Error: ${it.message}")
                                     countinueParam = null
-                                    count++
                                 }
                         }
                         emit(Resource.Success<ArrayList<PlaylistsResult>>(listPlaylist))
@@ -303,6 +306,9 @@ internal class SearchRepositoryImpl(
                         Logger.d("Search", "Error: ${e.message}")
                         emit(Resource.Error<ArrayList<PlaylistsResult>>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Search", "getSearchDataPlaylist crash: ${e.message}")
+                emit(Resource.Error<ArrayList<PlaylistsResult>>(e.message ?: "Playlist search error"))
             }
         }.flowOn(Dispatchers.IO)
 
@@ -317,105 +323,9 @@ internal class SearchRepositoryImpl(
                         Logger.d("Suggest", "Error: ${e.message}")
                         emit(Resource.Error<SearchSuggestions>(e.message.toString()))
                     }
+            }.onFailure { e ->
+                Logger.e("Suggest", "getSuggestQuery crash: ${e.message}")
+                emit(Resource.Error<SearchSuggestions>(e.message ?: "Suggest error"))
             }
         }.flowOn(Dispatchers.IO)
-
-    private fun filterAndRankSongs(
-        query: String,
-        songs: List<SongsResult>,
-    ): List<SongsResult> {
-        if (songs.isEmpty()) return emptyList()
-
-        val cleanQuery = query.trim().lowercase()
-        val queryTokens = cleanQuery.split("\\s+".toRegex()).filter { it.length > 1 }
-
-        val isFreshnessIntent = cleanQuery.contains("new") ||
-            cleanQuery.contains("latest") ||
-            cleanQuery.contains("recent")
-
-        val effectiveTokens = if (isFreshnessIntent) {
-            queryTokens.filter { it != "new" && it != "latest" && it != "recent" && it != "song" && it != "songs" }
-        } else {
-            queryTokens
-        }
-
-        val junkKeywords = listOf(
-            "whatsapp status", "status video", "fullscreen status",
-            "shorts", "tiktok", "reels", "ringtone", "callertune",
-            "slowed reverb", "slowed+reverb", "8d audio", "bass boosted remix",
-            "30 sec", "30sec", "instrumental cover karaoke"
-        )
-
-        val cleanList = songs.filterNot { song ->
-            val titleLower = song.title?.lowercase().orEmpty()
-            junkKeywords.any { junk -> titleLower.contains(junk) }
-        }
-
-        val seenSignatures = HashSet<String>()
-        val deduplicatedList = mutableListOf<SongsResult>()
-
-        for (song in cleanList) {
-            val titleStr = song.title.orEmpty()
-            val normalizedTitle = titleStr.lowercase()
-                .replace("\\(.*?\\)|\\[.*?\\]".toRegex(), "")
-                .replace("[^a-zA-Z0-9]".toRegex(), "")
-            val primaryArtist = song.artists?.firstOrNull()?.name?.lowercase()?.replace("[^a-zA-Z0-9]".toRegex(), "").orEmpty()
-            val signature = "$normalizedTitle-$primaryArtist"
-
-            if (seenSignatures.add(signature)) {
-                deduplicatedList.add(song)
-            }
-        }
-
-        val scoredList = deduplicatedList.map { song ->
-            val titleLower = song.title?.lowercase().orEmpty()
-            val artistsLower = song.artists?.joinToString(" ") { it.name.lowercase() }.orEmpty()
-            val albumLower = song.album?.name?.lowercase().orEmpty()
-
-            val rawYear = song.year.toString()
-            val yearMatch = "\\b(20[1-2][0-9])\\b".toRegex().find(rawYear)?.value
-                ?: "\\b(20[1-2][0-9])\\b".toRegex().find(titleLower)?.value
-            val parsedYear = yearMatch?.toIntOrNull() ?: 0
-
-            var score = 0
-
-            if (titleLower == cleanQuery) score += 100
-            if (artistsLower.contains(cleanQuery)) score += 120
-
-            for (token in effectiveTokens) {
-                if (titleLower.contains(token)) score += 40
-                if (artistsLower.contains(token)) score += 40
-                if (albumLower.contains(token)) score += 15
-            }
-
-            val isOfficialChannel = song.artists?.any {
-                it.name.contains("Topic", ignoreCase = true) ||
-                    it.name.contains("T-Series", ignoreCase = true) ||
-                    it.name.contains("Zee Music", ignoreCase = true) ||
-                    it.name.contains("Sony Music", ignoreCase = true) ||
-                    it.name.contains("Speed Records", ignoreCase = true) ||
-                    it.name.contains("YRF", ignoreCase = true)
-            } ?: false
-
-            if (isOfficialChannel) score += 35
-
-            if (isFreshnessIntent) {
-                when {
-                    parsedYear >= 2026 -> score += 300
-                    parsedYear == 2025 -> score += 200
-                    parsedYear == 2024 -> score += 100
-                    parsedYear in 2020..2023 -> score += 20
-                    parsedYear in 1900..2019 -> score -= 150
-                }
-
-                if (titleLower.contains("2026") || titleLower.contains("latest")) {
-                    score += 150
-                }
-            }
-
-            song to score
-        }
-
-        return scoredList.sortedByDescending { it.second }.map { it.first }
-    }
 }

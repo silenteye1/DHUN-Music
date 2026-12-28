@@ -274,6 +274,39 @@ class Ytmusic {
         parameter("ctoken", continuation)
     }
 
+    suspend fun searchWeb(
+        query: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+    ) = httpClient.post("https://www.youtube.com/youtubei/v1/search") {
+        contentType(ContentType.Application.Json)
+        headers {
+            append("X-Goog-Api-Format-Version", "1")
+            append("X-YouTube-Client-Name", "${YouTubeClient.WEB.xClientName ?: 1}")
+            append("X-YouTube-Client-Version", YouTubeClient.WEB.clientVersion)
+            append("Origin", "https://www.youtube.com")
+            append("Referer", "https://www.youtube.com/")
+        }
+        userAgent(YouTubeClient.WEB.userAgent)
+        parameter("prettyPrint", false)
+        if (continuation != null) {
+            setBody(
+                buildJsonObject {
+                    put("context", normalJson.encodeToJsonElement(YouTubeClient.WEB.toContext(locale, visitorData)))
+                    put("continuation", continuation)
+                },
+            )
+        } else {
+            setBody(
+                SearchBody(
+                    context = YouTubeClient.WEB.toContext(locale, visitorData),
+                    query = query,
+                    params = params,
+                ),
+            )
+        }
+    }
+
     suspend fun returnYouTubeDislike(videoId: String) =
         httpClient.get("https://returnyoutubedislikeapi.com/Votes?videoId=$videoId") {
             contentType(ContentType.Application.Json)

@@ -106,6 +106,9 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -307,6 +310,169 @@ class YouTube {
                         ?.musicShelfRenderer
                         ?.continuations
                         ?.getContinuation(),
+            )
+        }
+
+    /**
+     * Search directly on regular YouTube (www.youtube.com/youtubei/v1/search),
+     * strictly allowing music videos and podcasts while filtering out news coverage
+     * and non-music videos (English, Hinglish, and Hindi/Devanagari).
+     */
+    suspend fun searchWeb(
+        query: String,
+    ): Result<SearchResult> =
+        runCatching {
+            val rawText = ytMusic.searchWeb(query = query).bodyAsText()
+            val root = ytMusic.normalJson.parseToJsonElement(rawText)
+            val items = mutableListOf<SongItem>()
+            var nextContinuation: String? = null
+
+            val blockedChannels = listOf(
+                "aaj tak", "abp news", "ndtv", "zee news", "republic bharat",
+                "india tv", "news18", "times now", "bbc news", "cnn",
+                "wion", "the lallantop", "dls news", "tv9", "news nation",
+                "sudarshan news", "good news today", "sansad tv", "cnbc",
+                "firstpost", "ani news", "ptc news", "amar ujala", "dainik jagran",
+                "bhaskar", "hindustan live", "live hindustan", "news24", "indiatoday",
+                "india today", "et now", "zeebiz", "mint", "economic times",
+            )
+            val blockedKeywords = listOf(
+                // English / Hinglish
+                "breaking news", "live news", "news update", "taaza khabar", "badi khabar",
+                "badi update", "khas khabar", "top news", "latest news", "big breaking",
+                "headlines", "debate", "press conference", "election", "politics",
+                "parliament", "speech", "match highlights", "cricket highlights",
+                "unboxing", "tech review", "tutorial", "how to", "daily vlog",
+                "reaction", "gaming", "gameplay", "roast", "prank", "shorts",
+                "status video", "whatsapp status", "reels", "tiktok", "exposed",
+                "controversy", "explained", "breaking", "news today", "aaj ki khabar",
+                "fatafat khabar", "nonstop news", "superfast news",
+                // Hindi (Devanagari)
+                "बड़ी खबर", "ताज़ा खबर", "ताजा खबर", "खास खबर", "बड़ी अपडेट",
+                "ब्रेकिंग न्यूज़", "ब्रेकिंग न्यूज", "समाचार", "न्यूज़", "न्यूज",
+                "लाइव न्यूज़", "मुख्य समाचार", "फटाफट खबरें", "आज की खबर",
+                "बहस", "डिबेट", "चुनाव", "राजनीति", "प्रेस कॉन्फ्रेंस",
+                "भाषण", "हाइलाइट्स", "व्लॉग", "स्टेटस", "व्हाट्सएप स्टेटस",
+            )
+            val musicKeywords = listOf(
+                // English / Hinglish
+                "song", "music", "official video", "official audio", "music video",
+                "lyrical", "lyrics", "remix", "lofi", "lo-fi", "unplugged", "cover",
+                "mashup", "audio", "bhajan", "ghazal", "qawwali", "rap", "jukebox",
+                "album", "single", "ft.", "feat.", "prod.", "acoustic", "instrumental",
+                "karaoke", "dj ", "bhojpuri song", "punjabi song", "hindi song",
+                "aarti", "chalisa", "mantra", "kirtan", "ost", "soundtrack", "theme",
+                // Hindi (Devanagari)
+                "गाना", "गीत", "नया गाना", "संगीत", "भजन", "आरती", "चालीसा",
+                "मंत्र", "कीर्तन", "ग़ज़ल", "गजल", "कव्वाली", "लोकगीत", "विवाह गीत",
+                "भोजपुरी गाना", "भक्ति", "लिरिक्स", "ऑडियो", "रीमिक्स", "धुन",
+            )
+            val musicChannels = listOf(
+                "topic", "vevo", "t-series", "zee music", "sony music", "yrf",
+                "saregama", "tips", "speed records", "records", "music", "audio",
+                "sound", "films", "studios", "entertainment", "wave music",
+                "times music", "ishtar", "warner", "universal", "desimelodies",
+            )
+            val podcastKeywords = listOf(
+                // English / Hinglish
+                "podcast", "full episode", "episode", "ep.", "ep ", "audiobook",
+                "show with", "ft. ", "unfiltered", "trs", "ranveer show",
+                // Hindi (Devanagari)
+                "पॉडकास्ट", "एपिसोड", "पूरा एपिसोड", "कहानी", "इंटरव्यू", "चर्चा", "ऑडियोबुक",
+            )
+
+            fun extractVideos(element: JsonElement) {
+                when (element) {
+                    is JsonObject -> {
+                        val vr = element["videoRenderer"] as? JsonObject
+                        if (vr != null) {
+                            val videoId = (vr["videoId"] as? JsonPrimitive)?.content
+                            val title =
+                                ((vr["title"] as? JsonObject)?.get("runs") as? JsonArray)
+                                    ?.firstOrNull()
+                                    ?.let { (it as? JsonObject)?.get("text") as? JsonPrimitive }
+                                    ?.content
+                            val authorObj =
+                                ((vr["ownerText"] as? JsonObject)?.get("runs") as? JsonArray)
+                                    ?.firstOrNull() as? JsonObject
+                            val authorName = (authorObj?.get("text") as? JsonPrimitive)?.content.orEmpty()
+                            val authorId =
+                                (((authorObj?.get("navigationEndpoint") as? JsonObject)
+                                    ?.get("browseEndpoint") as? JsonObject)
+                                    ?.get("browseId") as? JsonPrimitive)?.content
+                            val thumbUrl =
+                                ((vr["thumbnail"] as? JsonObject)?.get("thumbnails") as? JsonArray)
+                                    ?.lastOrNull()
+                                    ?.let { (it as? JsonObject)?.get("url") as? JsonPrimitive }
+                                    ?.content.orEmpty()
+                            val lengthText =
+                                ((vr["lengthText"] as? JsonObject)?.get("simpleText") as? JsonPrimitive)?.content
+                            val durationSec =
+                                lengthText?.split(":")?.mapNotNull { it.toIntOrNull() }?.let { parts ->
+                                    when (parts.size) {
+                                        2 -> parts[0] * 60 + parts[1]
+                                        3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+                                        else -> null
+                                    }
+                                }
+
+                            if (!videoId.isNullOrBlank() && !title.isNullOrBlank()) {
+                                val lowerTitle = title.lowercase()
+                                val lowerAuthor = authorName.lowercase()
+
+                                val isBlocked =
+                                    blockedChannels.any { lowerAuthor.contains(it) } ||
+                                        blockedKeywords.any { lowerTitle.contains(it) }
+
+                                val isMusic =
+                                    musicKeywords.any { lowerTitle.contains(it) } ||
+                                        musicChannels.any { lowerAuthor.contains(it) }
+
+                                val isPodcast =
+                                    podcastKeywords.any { lowerTitle.contains(it) } ||
+                                        (durationSec != null && durationSec >= 1200) // 20+ min episode
+
+                                if (!isBlocked && (isMusic || isPodcast)) {
+                                    items.add(
+                                        SongItem(
+                                            id = videoId,
+                                            title = title,
+                                            artists = listOf(Artist(name = authorName, id = authorId)),
+                                            album = null,
+                                            duration = durationSec,
+                                            thumbnail = thumbUrl,
+                                            explicit = false,
+                                            endpoint = WatchEndpoint(videoId = videoId),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        if (nextContinuation == null) {
+                            val token =
+                                (((element["continuationItemRenderer"] as? JsonObject)
+                                    ?.get("continuationEndpoint") as? JsonObject)
+                                    ?.get("continuationCommand") as? JsonObject)
+                                    ?.get("token") as? JsonPrimitive
+                            if (token != null) {
+                                nextContinuation = token.content
+                            }
+                        }
+                        element.values.forEach { extractVideos(it) }
+                    }
+                    is JsonArray -> {
+                        element.forEach { extractVideos(it) }
+                    }
+                    else -> Unit
+                }
+            }
+
+            extractVideos(root)
+
+            SearchResult(
+                items = items.distinctBy { it.id },
+                listPodcast = emptyList(),
+                continuation = nextContinuation,
             )
         }
 

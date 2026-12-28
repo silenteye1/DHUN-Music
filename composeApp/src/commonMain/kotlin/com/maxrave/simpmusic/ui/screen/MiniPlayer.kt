@@ -167,8 +167,6 @@ fun MiniPlayer(
     val isLiquidGlassEnabled by sharedViewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
     val timelineState by sharedViewModel.timeline.collectAsStateWithLifecycle()
-    val isUserLoggedIn by sharedViewModel.isUserLoggedInFlow().collectAsStateWithLifecycle(initialValue = false)
-    val ytLikeStatus by sharedViewModel.likeStatus.collectAsStateWithLifecycle()
 
     val layer = rememberGraphicsLayer()
     val luminanceAnimation = remember { Animatable(0f) }
@@ -309,8 +307,8 @@ fun MiniPlayer(
         job4.join()
     }
 
-    // Unified like status for Mini Player: YouTube like status when logged in, else local status
-    val isCurrentSongLiked = if (isUserLoggedIn) ytLikeStatus else controllerState.isLiked
+    // Unified single source of truth for Mini Player like status
+    val isCurrentSongLiked = controllerState.isLiked
 
     if (getPlatform() == Platform.Android) {
         val miniPlayerShape = RoundedCornerShape(26.dp)
@@ -575,17 +573,13 @@ fun MiniPlayer(
                             }
                         }
                         Spacer(modifier = Modifier.width(15.dp))
-                        // Mini-Player Heart Icon: Synced with YouTube Likes
+                        // Mini-Player Heart Icon: Synced with controllerState.isLiked
                         HeartCheckBox(
                             checked = isCurrentSongLiked,
                             size = 30,
                             tint = textColor,
                         ) {
-                            if (isUserLoggedIn) {
-                                sharedViewModel.addToYouTubeLiked()
-                            } else {
-                                sharedViewModel.onUIEvent(UIEvent.ToggleLike)
-                            }
+                            sharedViewModel.onUIEvent(UIEvent.ToggleLike)
                         }
                         Spacer(modifier = Modifier.width(15.dp))
                         Crossfade(targetState = loading, label = "") {
@@ -864,11 +858,7 @@ fun MiniPlayer(
                             checked = isCurrentSongLiked,
                             size = 28,
                         ) {
-                            if (isUserLoggedIn) {
-                                sharedViewModel.addToYouTubeLiked()
-                            } else {
-                                sharedViewModel.onUIEvent(UIEvent.ToggleLike)
-                            }
+                            sharedViewModel.onUIEvent(UIEvent.ToggleLike)
                         }
                     }
                     IconButton(
