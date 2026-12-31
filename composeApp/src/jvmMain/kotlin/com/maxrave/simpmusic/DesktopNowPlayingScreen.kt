@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,7 +45,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
+import com.maxrave.simpmusic.ui.icon.FavoriteBorder
+import com.maxrave.simpmusic.ui.icon.Fullscreen
+import com.maxrave.simpmusic.ui.icon.MoreVert
+import com.maxrave.simpmusic.ui.icon.Pause
+import com.maxrave.simpmusic.ui.icon.PlayArrow
+import com.maxrave.simpmusic.ui.icon.QueueMusic
+import com.maxrave.simpmusic.ui.icon.Repeat
+import com.maxrave.simpmusic.ui.icon.Share
+import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.SkipNext
+import com.maxrave.simpmusic.ui.icon.SkipPrevious
+import com.maxrave.simpmusic.ui.icon.VolumeOff
+import com.maxrave.simpmusic.ui.icon.VolumeUp
 import com.maxrave.simpmusic.ui.theme.typo
 
 @Composable
@@ -75,15 +90,16 @@ fun DesktopNowPlayingScreen(
     LaunchedEffect(activeLyricIndex) {
         if (activeLyricIndex in lyricsList.indices) {
             lyricsListState.animateScrollToItem(
-                index = (activeLyricIndex - 1).coerceAtLeast(0)
+                index = (activeLyricIndex - 1).coerceAtLeast(0),
             )
         }
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF070B11))
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF070B11)),
     ) {
         // --- 1. Lightweight Ambient Background ---
         if (!artworkUrl.isNullOrEmpty()) {
@@ -92,66 +108,73 @@ fun DesktopNowPlayingScreen(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alpha = 0.28f,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(24.dp)
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .blur(24.dp),
             )
         } else {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF1E3A5F).copy(alpha = 0.6f),
-                                Color(0xFF0F1E33).copy(alpha = 0.8f),
-                                Color(0xFF070B11)
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors =
+                                    listOf(
+                                        Color(0xFF1E3A5F).copy(alpha = 0.6f),
+                                        Color(0xFF0F1E33).copy(alpha = 0.8f),
+                                        Color(0xFF070B11),
+                                    ),
+                                radius = 1200f,
                             ),
-                            radius = 1200f
-                        )
-                    )
+                        ),
             )
         }
 
         // Dark Vignette Tint
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.40f))
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.40f)),
         )
 
         // --- 2. Main Page Layout ---
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 40.dp, vertical = 24.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 40.dp, vertical = 24.dp),
         ) {
             // Header Top Bar
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onBackClick() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onBackClick() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Icon(
                         imageVector = SimpIcons.ArrowBackIosNew,
                         contentDescription = "Back",
                         tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(15.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Back to Library",
                         style = typo().bodyMedium,
                         color = Color.White.copy(alpha = 0.85f),
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
@@ -160,33 +183,36 @@ fun DesktopNowPlayingScreen(
 
             // Two-Column Section (Left: Cover & Info, Right: Lyrics)
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Left Column: Artwork + Action Pills + Track Info
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     // Big Artwork Card
                     Surface(
                         shape = RoundedCornerShape(26.dp),
                         color = Color(0xFF151D28),
-                        modifier = Modifier
-                            .size(320.dp)
-                            .shadow(24.dp, RoundedCornerShape(26.dp), spotColor = Color.Black.copy(alpha = 0.7f))
-                            .border(1.2.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(26.dp))
+                        modifier =
+                            Modifier
+                                .size(320.dp)
+                                .shadow(24.dp, RoundedCornerShape(26.dp), spotColor = Color.Black.copy(alpha = 0.7f))
+                                .border(1.2.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(26.dp)),
                     ) {
                         AsyncImage(
                             model = artworkUrl,
                             contentDescription = "Cover",
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
@@ -195,11 +221,23 @@ fun DesktopNowPlayingScreen(
                     // Action Buttons (Heart, Share, Options)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GlassActionButton(text = "♥", onClick = onLikeClick)
-                        GlassActionButton(text = "⤤", onClick = onShareClick)
-                        GlassActionButton(text = "•••", onClick = onMenuClick)
+                        GlassActionIconButton(
+                            icon = SimpIcons.FavoriteBorder,
+                            contentDescription = "Like",
+                            onClick = onLikeClick,
+                        )
+                        GlassActionIconButton(
+                            icon = SimpIcons.Share,
+                            contentDescription = "Share",
+                            onClick = onShareClick,
+                        )
+                        GlassActionIconButton(
+                            icon = SimpIcons.MoreVert,
+                            contentDescription = "More options",
+                            onClick = onMenuClick,
+                        )
                     }
 
                     Spacer(Modifier.height(18.dp))
@@ -212,7 +250,7 @@ fun DesktopNowPlayingScreen(
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(0.85f)
+                        modifier = Modifier.fillMaxWidth(0.85f),
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -223,31 +261,32 @@ fun DesktopNowPlayingScreen(
                         color = Color.White.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
                 // Right Column: Lyrics
                 Box(
-                    modifier = Modifier
-                        .weight(1.2f)
-                        .fillMaxHeight()
-                        .padding(start = 32.dp, end = 20.dp),
-                    contentAlignment = Alignment.CenterStart
+                    modifier =
+                        Modifier
+                            .weight(1.2f)
+                            .fillMaxHeight()
+                            .padding(start = 32.dp, end = 20.dp),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
                     if (lyricsList.isEmpty()) {
                         Text(
                             text = "No lyrics available",
                             style = typo().bodyLarge,
                             color = Color.White.copy(alpha = 0.35f),
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
                         )
                     } else {
                         LazyColumn(
                             state = lyricsListState,
                             verticalArrangement = Arrangement.spacedBy(22.dp),
                             contentPadding = PaddingValues(vertical = 140.dp),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
                         ) {
                             itemsIndexed(lyricsList) { index, line ->
                                 val isActive = index == activeLyricIndex
@@ -257,9 +296,10 @@ fun DesktopNowPlayingScreen(
                                     fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = if (isActive) Color.White else Color.White.copy(alpha = 0.30f),
                                     lineHeight = if (isActive) 40.sp else 32.sp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onLyricClick(index) }
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onLyricClick(index) },
                                 )
                             }
                         }
@@ -271,48 +311,48 @@ fun DesktopNowPlayingScreen(
 
             // --- 3. Bottom Floating Glass Player Dock ---
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF202A38).copy(alpha = 0.55f),
-                                Color(0xFF101722).copy(alpha = 0.70f)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.2.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.28f),
-                                Color.White.copy(alpha = 0.05f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-                    .padding(horizontal = 22.dp, vertical = 14.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFF202A38).copy(alpha = 0.55f),
+                                    Color(0xFF101722).copy(alpha = 0.70f),
+                                ),
+                            ),
+                        ).border(
+                            width = 1.2.dp,
+                            brush =
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.28f),
+                                        Color.White.copy(alpha = 0.05f),
+                                    ),
+                                ),
+                            shape = RoundedCornerShape(24.dp),
+                        ).padding(horizontal = 22.dp, vertical = 14.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     // Left mini preview
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = Color(0xFF151D28),
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(46.dp),
                         ) {
                             AsyncImage(
                                 model = artworkUrl,
                                 contentDescription = null,
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
                             )
                         }
 
@@ -325,14 +365,14 @@ fun DesktopNowPlayingScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = artist.ifEmpty { "Unknown Artist" },
                                 style = typo().bodySmall,
                                 color = Color.White.copy(alpha = 0.55f),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -340,69 +380,100 @@ fun DesktopNowPlayingScreen(
                     // Center controls + seek bar
                     Column(
                         modifier = Modifier.weight(2f),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("🔀", color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { })
-                            Text("⏮", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { onPrevClick() })
+                            IconButton(onClick = { }) {
+                                Icon(
+                                    imageVector = SimpIcons.Shuffle,
+                                    contentDescription = "Shuffle",
+                                    tint = Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(onClick = onPrevClick) {
+                                Icon(
+                                    imageVector = SimpIcons.SkipPrevious,
+                                    contentDescription = "Previous",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
 
                             // Center Glowing Play/Pause Button
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(Color(0xFF6B9BFA), Color(0xFF386BE0))
-                                        )
-                                    )
-                                    .shadow(12.dp, CircleShape, spotColor = Color(0xFF4A82F6))
-                                    .clickable { onPlayPauseClick() }
+                                modifier =
+                                    Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(Color(0xFF6B9BFA), Color(0xFF386BE0)),
+                                            ),
+                                        ).shadow(12.dp, CircleShape, spotColor = Color(0xFF4A82F6))
+                                        .clickable { onPlayPauseClick() },
                             ) {
-                                Text(
-                                    text = if (isPlaying) "⏸" else "▶",
-                                    color = Color.White,
-                                    fontSize = 17.sp
+                                Icon(
+                                    imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
 
-                            Text("⏭", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { onNextClick() })
-                            Text("🔁", color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { })
+                            IconButton(onClick = onNextClick) {
+                                Icon(
+                                    imageVector = SimpIcons.SkipNext,
+                                    contentDescription = "Next",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            IconButton(onClick = { }) {
+                                Icon(
+                                    imageVector = SimpIcons.Repeat,
+                                    contentDescription = "Repeat",
+                                    tint = Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
 
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(0.92f)
+                            modifier = Modifier.fillMaxWidth(0.92f),
                         ) {
                             Text(
                                 text = formatDuration(currentPositionMs),
                                 style = typo().labelSmall,
-                                color = Color.White.copy(alpha = 0.6f)
+                                color = Color.White.copy(alpha = 0.6f),
                             )
 
                             Slider(
-                                value = if (durationMs > 0) currentPositionMs.toFloat() / durationMs else 0f,
+                                value = if (durationMs > 0) (currentPositionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
                                 onValueChange = onSeek,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 10.dp),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color(0xFF7DA7F8),
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.15f)
-                                )
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 10.dp),
+                                colors =
+                                    SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color(0xFF7DA7F8),
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.15f),
+                                    ),
                             )
 
                             Text(
                                 text = formatDuration(durationMs),
                                 style = typo().labelSmall,
-                                color = Color.White.copy(alpha = 0.6f)
+                                color = Color.White.copy(alpha = 0.6f),
                             )
                         }
                     }
@@ -411,24 +482,43 @@ fun DesktopNowPlayingScreen(
                     Row(
                         modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("🔉", color = Color.White.copy(alpha = 0.7f))
+                        Icon(
+                            imageVector = if (volume > 0f) SimpIcons.VolumeUp else SimpIcons.VolumeOff,
+                            contentDescription = "Volume",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(20.dp),
+                        )
                         Spacer(Modifier.width(8.dp))
                         Slider(
-                            value = volume,
+                            value = volume.coerceIn(0f, 1f),
                             onValueChange = onVolumeChange,
                             modifier = Modifier.width(90.dp),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White.copy(alpha = 0.85f),
-                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-                            )
+                            colors =
+                                SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White.copy(alpha = 0.85f),
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                ),
                         )
-                        Spacer(Modifier.width(14.dp))
-                        Text("☰", color = Color.White.copy(alpha = 0.75f), modifier = Modifier.clickable { onQueueClick() })
-                        Spacer(Modifier.width(14.dp))
-                        Text("⛶", color = Color.White.copy(alpha = 0.75f), modifier = Modifier.clickable { onFullscreenClick() })
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(onClick = onQueueClick) {
+                            Icon(
+                                imageVector = SimpIcons.QueueMusic,
+                                contentDescription = "Queue",
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(onClick = onFullscreenClick) {
+                            Icon(
+                                imageVector = SimpIcons.Fullscreen,
+                                contentDescription = "Fullscreen",
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -437,37 +527,44 @@ fun DesktopNowPlayingScreen(
 }
 
 @Composable
-private fun GlassActionButton(
-    text: String,
-    onClick: () -> Unit
+private fun GlassActionIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF222C3A).copy(alpha = 0.45f),
-                        Color(0xFF131A24).copy(alpha = 0.60f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.05f))
-                ),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF222C3A).copy(alpha = 0.45f),
+                            Color(0xFF131A24).copy(alpha = 0.60f),
+                        ),
+                    ),
+                ).border(
+                    width = 1.dp,
+                    brush =
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.05f)),
+                        ),
+                    shape = RoundedCornerShape(14.dp),
+                ).clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
-        Text(text = text, color = Color.White, fontSize = 13.sp)
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
 private fun formatDuration(millis: Long): String {
-    val totalSec = millis / 1000
+    val totalSec = (millis / 1000).coerceAtLeast(0L)
     val minutes = totalSec / 60
     val seconds = totalSec % 60
     return "%02d:%02d".format(minutes, seconds)

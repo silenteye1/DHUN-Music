@@ -71,8 +71,9 @@ fun SongEntity.toMediaItem(): MediaItem {
 @JvmName("TracktoMediaItem")
 @UnstableApi
 fun Track.toMediaItem(): MediaItem {
+    val lastThumb = this.thumbnails?.lastOrNull()
     var thumbUrl =
-        this.thumbnails?.last()?.url
+        lastThumb?.url
             ?: "http://i.ytimg.com/vi/${this.videoId}/maxresdefault.jpg"
     if (thumbUrl.contains("w120")) {
         thumbUrl = Regex("([wh])120").replace(thumbUrl, "$1544")
@@ -80,9 +81,9 @@ fun Track.toMediaItem(): MediaItem {
     val artistName: String = this.artists.toListName().connectArtists()
     val isSong =
         (
-            this.thumbnails?.last()?.height != 0 &&
-                this.thumbnails?.last()?.height == this.thumbnails?.last()?.width &&
-                this.thumbnails?.last()?.height != null
+            lastThumb?.height != 0 &&
+                lastThumb?.height == lastThumb?.width &&
+                lastThumb?.height != null
             ) &&
             (!thumbUrl.contains("hq720") && !thumbUrl.contains("maxresdefault"))
     return MediaItem
@@ -94,7 +95,7 @@ fun Track.toMediaItem(): MediaItem {
             MediaMetadata
                 .Builder()
                 .setTitle(this.title)
-                .setArtist(this.artists.toListName().connectArtists())
+                .setArtist(artistName)
                 .setArtworkUri(thumbUrl.toUri())
                 .setAlbumTitle(this.album?.name)
                 .setDescription(

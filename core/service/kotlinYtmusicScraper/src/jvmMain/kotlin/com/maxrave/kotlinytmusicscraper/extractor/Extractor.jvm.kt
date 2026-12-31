@@ -114,9 +114,14 @@ actual class Extractor {
                     }.toMutableList()
             val manifest = streamInfo.dashMpdUrl.takeIf { !it.isNullOrEmpty() } ?: streamInfo.hlsUrl
             if (!manifest.isNullOrEmpty()) temp.add(96 to manifest)
+            val result = temp.toList()
+            if (!result.hasRequiredItags()) {
+                Logger.w(TAG, "BravePipe missing required itags for $videoId (got=${result.map { it.first }})")
+                return@runCatching emptyList()
+            }
             ExtractSource.record(videoId, "BravePipe")
-            Logger.d(TAG, "extract source=BravePipe itags=${temp.map { it.first }} for $videoId")
-            temp.toList()
+            Logger.d(TAG, "extract source=BravePipe itags=${result.map { it.first }} for $videoId")
+            result
         }.onFailure {
             Logger.w(TAG, "BravePipe extractor failed for $videoId: ${it.message}")
         }.getOrElse { emptyList() }

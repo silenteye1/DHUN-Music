@@ -26,65 +26,62 @@ actual fun clearProxyAuthenticator() {
 }
 
 actual fun getCookies(url: String, packageName: String): CookieItem {
-        return try {
-            val projection =
-                arrayOf(
-                    CookieItem.HOST,
-                    CookieItem.EXPIRY,
-                    CookieItem.PATH,
-                    CookieItem.NAME,
-                    CookieItem.VALUE,
-                    CookieItem.SECURE,
-                )
-            CookieManager.getInstance().flush()
-            val cookieList = mutableListOf<CookieItem.Content>()
-            val dbPath =
-                File("/data/data/${packageName}/").walkTopDown().find { it.name == "Cookies" }
-                    ?: throw Exception("Cookies File not found!")
+    return try {
+        val projection =
+            arrayOf(
+                CookieItem.HOST,
+                CookieItem.EXPIRY,
+                CookieItem.PATH,
+                CookieItem.NAME,
+                CookieItem.VALUE,
+                CookieItem.SECURE,
+            )
+        CookieManager.getInstance().flush()
+        val cookieList = mutableListOf<CookieItem.Content>()
+        val dbPath =
+            File("/data/data/${packageName}/").walkTopDown().find { it.name == "Cookies" }
+                ?: throw Exception("Cookies File not found!")
 
-            val db =
-                SQLiteDatabase.openDatabase(
-                    dbPath.absolutePath,
-                    null,
-                    OPEN_READONLY,
-                )
-            db
-                .query(
-                    "cookies",
-                    projection,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                ).run {
-                    while (moveToNext()) {
-                        val expiry = getLong(getColumnIndexOrThrow(CookieItem.EXPIRY))
-                        val name = getString(getColumnIndexOrThrow(CookieItem.NAME))
-                        val value = getString(getColumnIndexOrThrow(CookieItem.VALUE))
-                        val path = getString(getColumnIndexOrThrow(CookieItem.PATH))
-                        val secure = getLong(getColumnIndexOrThrow(CookieItem.SECURE)) == 1L
-                        val hostKey = getString(getColumnIndexOrThrow(CookieItem.HOST))
+        SQLiteDatabase.openDatabase(
+            dbPath.absolutePath,
+            null,
+            OPEN_READONLY,
+        ).use { db ->
+            db.query(
+                "cookies",
+                projection,
+                null,
+                null,
+                null,
+                null,
+                null,
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val expiry = cursor.getLong(cursor.getColumnIndexOrThrow(CookieItem.EXPIRY))
+                    val name = cursor.getString(cursor.getColumnIndexOrThrow(CookieItem.NAME))
+                    val value = cursor.getString(cursor.getColumnIndexOrThrow(CookieItem.VALUE))
+                    val path = cursor.getString(cursor.getColumnIndexOrThrow(CookieItem.PATH))
+                    val secure = cursor.getLong(cursor.getColumnIndexOrThrow(CookieItem.SECURE)) == 1L
+                    val hostKey = cursor.getString(cursor.getColumnIndexOrThrow(CookieItem.HOST))
 
-                        val host = if (hostKey[0] != '.') ".$hostKey" else hostKey
-                        cookieList.add(
-                            CookieItem.Content(
-                                domain = host,
-                                name = name,
-                                value = value,
-                                isSecure = secure,
-                                expiresUtc = expiry,
-                                hostKey = host,
-                                path = path,
-                            ),
-                        )
-                    }
-                    close()
+                    val host = if (hostKey.isNotEmpty() && hostKey[0] != '.') ".$hostKey" else hostKey
+                    cookieList.add(
+                        CookieItem.Content(
+                            domain = host,
+                            name = name,
+                            value = value,
+                            isSecure = secure,
+                            expiresUtc = expiry,
+                            hostKey = host,
+                            path = path,
+                        ),
+                    )
                 }
-            db.close()
-            CookieItem(url, cookieList)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            CookieItem(url, emptyList())
+            }
         }
+        CookieItem(url, cookieList)
+    } catch (e: Exception) {
+        e.printStackTrace()
+        CookieItem(url, emptyList())
+    }
 }

@@ -153,13 +153,19 @@ internal class StreamRepositoryImpl(
                             ?: formatList.find { it.itag == ITAG.VIDEO_720P }
                             ?: formatList.find { it.itag == ITAG.VIDEO_360P }
                             ?: formatList.find { !it.isAudio && it.url.isNullOrEmpty().not() }
+
+                    val audioOnlyFormats =
+                        formatList.filter {
+                            it.isAudio && it.url.isNullOrEmpty().not()
+                        }
                     val audioTwinItag = ITAG.highQualityTwinOf(itag)
                     val audioFormat =
-                        formatList.find { it.itag == itag } ?: if (audioTwinItag != null) {
-                            formatList.find { it.itag == audioTwinItag }
-                        } else {
-                            formatList.find { it.isAudio && it.url.isNullOrEmpty().not() }
-                        }
+                        audioOnlyFormats.find { it.itag == itag }
+                            ?: audioTwinItag?.let { twin -> audioOnlyFormats.find { it.itag == twin } }
+                            // Prefer AAC/M4A (itag 140) as universal fallback for Android compatibility
+                            ?: audioOnlyFormats.find { it.itag == 140 }
+                            ?: audioOnlyFormats.maxByOrNull { it.bitrate }
+
                     var format =
                         if (isVideo) {
                             videoFormat
@@ -167,7 +173,13 @@ internal class StreamRepositoryImpl(
                             audioFormat
                         }
                     if (format == null) {
-                        format = formatList.lastOrNull { it.url.isNullOrEmpty().not() }
+                        format =
+                            if (isVideo) {
+                                formatList.lastOrNull { it.url.isNullOrEmpty().not() }
+                            } else {
+                                // Never accidentally fall back to a video-only adaptive format for audio playback
+                                audioOnlyFormats.lastOrNull() ?: formatList.lastOrNull { it.url.isNullOrEmpty().not() }
+                            }
                     }
                     if (muxed) {
                         format = formatList

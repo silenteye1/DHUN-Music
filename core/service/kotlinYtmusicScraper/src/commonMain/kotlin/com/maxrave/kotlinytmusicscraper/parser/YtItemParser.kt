@@ -11,14 +11,25 @@ fun List<Badges>.toSongBadges(): List<SongItem.SongBadges> =
         }
     }
 
-fun String?.toDurationSeconds(): Int =
-    this
-        ?.let {
-            if (it.contains(":")) {
-                it.split(":")
-            } else if (it.contains(".")) {
-                it.split(".")
-            } else {
-                listOf(it)
+fun String?.toDurationSeconds(): Int {
+    val parts =
+        this
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                when {
+                    it.contains(":") -> it.split(":")
+                    it.contains(".") -> it.split(".")
+                    else -> listOf(it)
+                }
             }
-        }?.let { it[0].toInt() * 60 + it[1].toInt() } ?: 0
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?: return 0
+
+    return when (parts.size) {
+        3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+        2 -> parts[0] * 60 + parts[1]
+        1 -> parts[0]
+        else -> 0
+    }
+}

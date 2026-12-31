@@ -50,10 +50,11 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
     val listFeaturedOn: ArrayList<ResultPlaylist> = arrayListOf()
     val listPodcasts: ArrayList<ResultPlaylist> = arrayListOf()
 
-    albumSection?.items?.forEach { album ->
+    albumSection?.items?.forEach {
+        val album = it as? AlbumItem ?: return@forEach
         listAlbum.add(
             ResultAlbum(
-                browseId = (album as AlbumItem).browseId,
+                browseId = album.browseId,
                 isExplicit = false,
                 thumbnails = listOf(Thumbnail(544, album.thumbnail, 544)),
                 title = album.title,
@@ -62,7 +63,7 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
         )
     }
     singleSection?.items?.forEach {
-        val single = it as AlbumItem
+        val single = it as? AlbumItem ?: return@forEach
         listSingle.add(
             ResultSingle(
                 browseId = single.browseId,
@@ -73,7 +74,7 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
         )
     }
     songSection?.items?.forEach {
-        val song = it as SongItem
+        val song = it as? SongItem ?: return@forEach
         listSong.add(
             ResultSong(
                 videoId = song.id,
@@ -100,7 +101,7 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
             section.title.contains("Podcast", ignoreCase = true) ||
                 section.items.any { (it as? PlaylistItem)?.id?.startsWith("MPSP") == true }
         section.items.forEach {
-            val playlist = it as PlaylistItem
+            val playlist = it as? PlaylistItem ?: return@forEach
             val item =
                 ResultPlaylist(
                     id = playlist.id,
@@ -116,7 +117,7 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
         }
     }
     relatedSection?.items?.forEach {
-        val artist = it as ArtistItem
+        val artist = it as? ArtistItem ?: return@forEach
         listRelated.add(
             ResultRelated(
                 browseId = artist.id,
@@ -127,7 +128,7 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
         )
     }
     videoSection?.items?.forEach {
-        val video = it as VideoItem
+        val video = it as? VideoItem ?: return@forEach
         listVideo.add(
             ResultVideo(
                 artists =

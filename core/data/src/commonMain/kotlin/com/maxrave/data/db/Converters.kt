@@ -14,7 +14,6 @@ import kotlin.time.Instant
 
 @ProvidedTypeConverter
 class Converters {
-    // Json serialization for Room
     val json =
         Json {
             ignoreUnknownKeys = true
@@ -38,7 +37,7 @@ class Converters {
     fun fromStringToListTrack(value: String?): List<Track>? =
         try {
             value?.let {
-                json.decodeFromString<List<Track>>(value)
+                json.decodeFromString<List<Track>>(it)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -61,7 +60,7 @@ class Converters {
     fun fromStringToListLine(value: String?): List<Line>? =
         try {
             value?.let {
-                json.decodeFromString<List<Line>>(value)
+                json.decodeFromString<List<Line>>(it)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -72,7 +71,7 @@ class Converters {
     fun fromStringNull(value: String?): List<String?>? =
         try {
             value?.let {
-                json.decodeFromString<List<String?>>(value)
+                json.decodeFromString<List<String?>>(it)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -99,8 +98,15 @@ class Converters {
     fun dateToTimestamp(date: LocalDateTime?): Long? = date?.toInstant(TimeZone.UTC)?.toEpochMilliseconds()
 
     @TypeConverter
-    fun fromListMapToString(list: List<Map<String, String>>): String = json.encodeToString(list)
+    fun fromListMapToString(list: List<StringMap>): String = json.encodeToString(list)
 
     @TypeConverter
-    fun fromStringToListMap(value: String): List<Map<String, String>> = json.decodeFromString(value)
+    fun fromStringToListMap(value: String): List<StringMap> =
+        try {
+            json.decodeFromString(value)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    typealias StringMap = Map<String, String>
 }

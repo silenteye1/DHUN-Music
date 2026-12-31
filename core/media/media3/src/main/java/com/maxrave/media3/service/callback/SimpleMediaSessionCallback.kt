@@ -54,7 +54,6 @@ import com.maxrave.media3.extension.toMediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -335,7 +334,8 @@ internal class SimpleMediaSessionCallback(
                     SONG -> {
                         songRepository
                             .getAllSongs(1000)
-                            .last()
+                            .lastOrNull()
+                            .orEmpty()
                             .sortedBy { it.inLibrary }
                             .map { it.toMediaItem(parentId) }
                     }
@@ -467,10 +467,10 @@ internal class SimpleMediaSessionCallback(
                             }
 
                             parentId.startsWith("$PLAYLIST/") -> {
-                                val playlistId = parentId.split("/").getOrNull(1)
+                                val playlistId = parentId.split("/").getOrNull(1)?.toLongOrNull()
                                 if (playlistId != null) {
                                     val playlist =
-                                        localPlaylistRepository.getLocalPlaylist(playlistId.toLong()).lastOrNull()?.data
+                                        localPlaylistRepository.getLocalPlaylist(playlistId).lastOrNull()?.data
                                     if (playlist != null) {
                                         Logger.w(TAG, "onGetChildren: $playlist")
                                         val tracks = playlist.tracks
@@ -617,11 +617,12 @@ internal class SimpleMediaSessionCallback(
                 PLAYLIST -> {
                     val songId = path.getOrNull(2) ?: return@future defaultResult
                     val playlistId = path.getOrNull(1) ?: return@future defaultResult
+                    val playlistIdLong = playlistId.toLongOrNull() ?: return@future defaultResult
                     Logger.d(TAG, "onSetMediaItems playlistId: $playlistId")
                     var title = ""
                     val songs =
                         localPlaylistRepository
-                            .getLocalPlaylist(playlistId.toLong())
+                            .getLocalPlaylist(playlistIdLong)
                             .lastOrNull()
                             ?.data
                             ?.also {

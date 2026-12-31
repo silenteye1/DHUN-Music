@@ -741,7 +741,6 @@ internal class MediaServiceHandlerImpl(
                 }
                 if (id.isBlank() || id.startsWith("content://") || id.startsWith("file://")) return@launch
 
-                // Prefer the latest in-memory controlState/nowPlayingState value so rapid toggles reflect immediately
                 val isLikedStatus =
                     nowPlayingState.value.songEntity?.takeIf { it.videoId == id }?.liked
                         ?: _controlState.value.isLiked
@@ -966,7 +965,6 @@ internal class MediaServiceHandlerImpl(
                     ?: _controlState.value.isLiked
                 val targetLiked = !currentLiked
 
-                // 1. Update Now Playing state FIRST so UI & notification read the new value
                 _nowPlayingState.update { current ->
                     current.copy(
                         songEntity = current.songEntity?.copy(
@@ -976,7 +974,6 @@ internal class MediaServiceHandlerImpl(
                     )
                 }
 
-                // 2. Update ControlState & trigger notification immediately
                 _controlState.update { it.copy(isLiked = targetLiked) }
                 updateNotification()
 
@@ -986,7 +983,6 @@ internal class MediaServiceHandlerImpl(
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
 
-                // 3. Persist to DB and YouTube in background
                 withContext(Dispatchers.IO) {
                     songRepository.updateLikeStatus(
                         id,
@@ -1102,18 +1098,22 @@ internal class MediaServiceHandlerImpl(
     }
 
     override fun removeMediaItem(position: Int) {
-        player.removeMediaItem(position)
+        if (position in 0 until player.mediaItemCount) {
+            player.removeMediaItem(position)
+        }
         val temp =
             _queueData.value.data.listTracks
                 .toMutableList()
-        temp.removeAt(position)
-        _queueData.update {
-            it.copy(
-                data =
-                    it.data.copy(
-                        listTracks = temp,
-                    ),
-            )
+        if (position in temp.indices) {
+            temp.removeAt(position)
+            _queueData.update {
+                it.copy(
+                    data =
+                        it.data.copy(
+                            listTracks = temp,
+                        ),
+                )
+            }
         }
         _currentSongIndex.value = player.currentMediaItemIndex
     }
@@ -1422,7 +1422,6 @@ internal class MediaServiceHandlerImpl(
                         .getContinueTrack(playlistId, continuation, fromPlaylist = isOnlinePlaylist)
                         .lastOrNull()
                         .let { response ->
-                            // Abort if user switched to another playlist/queue while fetching
                             if (_queueData.value.data.playlistId != playlistId) {
                                 return@launch
                             }
@@ -1460,7 +1459,6 @@ internal class MediaServiceHandlerImpl(
                                         queueState = QueueData.StateSource.STATE_INITIALIZED,
                                     )
                                 }
-                                // Only fall back to endless radio after the LAST track of an explicit playlist finishes
                                 val isAtEndOfPlaylist =
                                     player.currentMediaItemIndex >= (player.mediaItemCount - 1)
                                 if (runBlocking { dataStoreManager.endlessQueue.first() } == TRUE &&
@@ -1512,7 +1510,6 @@ internal class MediaServiceHandlerImpl(
 
     override fun getRelated(videoId: String) {
         if (queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZING) return
-        // Never overwrite an active explicit Playlist or Album with radio tracks
         if (queueData.value.data.playlistType == PlaylistType.PLAYLIST ||
             queueData.value.data.playlistType == PlaylistType.ALBUM
         ) {
@@ -1522,7 +1519,6 @@ internal class MediaServiceHandlerImpl(
         getRelatedJob = coroutineScope.launch {
             val expectedPlaylistId = queueData.value.data.playlistId
             songRepository.getRelatedData(videoId).collect { response ->
-                // Abort immediately if the user switched to a playlist/album while request was in flight
                 if (queueData.value.data.playlistId != expectedPlaylistId ||
                     queueData.value.data.playlistType == PlaylistType.PLAYLIST ||
                     queueData.value.data.playlistType == PlaylistType.ALBUM
@@ -2067,12 +2063,13 @@ internal class MediaServiceHandlerImpl(
                         !thumbUrl.contains("maxresdefault") &&
                         !thumbUrl.contains("sddefault")
                     )
-        if ((player.currentMediaItemIndex + 1 in 0..queueData.value.data.listTracks.size)) {
+        val insertIndex = (player.currentMediaItemIndex + 1).coerceIn(0, catalogMetadata.size)
+        if (insertIndex in 0..catalogMetadata.size) {
             if (track.artists.isNullOrEmpty()) {
                 songRepository.getSongInfo(track.videoId).cancellable().lastOrNull().let { songInfo ->
                     if (songInfo != null) {
                         catalogMetadata.add(
-                            player.currentMediaItemIndex + 1,
+                            insertIndex,
                             track.copy(
                                 artists =
                                     listOf(
@@ -2097,7 +2094,7 @@ internal class MediaServiceHandlerImpl(
                                     ),
                                 customCacheKey = track.videoId,
                             ),
-                            player.currentMediaItemIndex + 1,
+                            insertIndex,
                         )
                     } else {
                         val mediaItem =
@@ -2114,9 +2111,9 @@ internal class MediaServiceHandlerImpl(
                                     ),
                                 customCacheKey = track.videoId,
                             )
-                        addMediaItemNotSet(mediaItem, player.currentMediaItemIndex + 1)
+                        addMediaItemNotSet(mediaItem, insertIndex)
                         catalogMetadata.add(
-                            player.currentMediaItemIndex + 1,
+                            insertIndex,
                             track.copy(
                                 artists = listOf(Artist("", "Various Artists")),
                             ),
@@ -2138,9 +2135,9 @@ internal class MediaServiceHandlerImpl(
                             ),
                         customCacheKey = track.videoId,
                     ),
-                    player.currentMediaItemIndex + 1,
+                    insertIndex,
                 )
-                catalogMetadata.add(player.currentMediaItemIndex + 1, track)
+                catalogMetadata.add(insertIndex, track)
             }
         }
         _queueData.update {
@@ -2503,7 +2500,6 @@ internal class MediaServiceHandlerImpl(
             val remainingAhead = list.size - player.currentMediaItemIndex
             val shouldLoadMore =
                 if (isExplicitCollection) {
-                    // For explicit playlists/albums: fetch next page when <3 tracks left, or trigger endless radio ONLY on the very last track
                     (hasMoreContinuation && remainingAhead in 0..2) ||
                         (!hasMoreContinuation && remainingAhead <= 1 && runBlocking { dataStoreManager.endlessQueue.first() == TRUE })
                 } else {
@@ -2528,7 +2524,6 @@ internal class MediaServiceHandlerImpl(
         currentPositionMillis: Long,
     ) {
         coroutineScope.launch {
-            // Forced ON: bypassed localTrackingEnabled check
             if (song.durationSeconds <= 0) return@launch
             val percent = (currentPositionMillis / (song.durationSeconds * 1000f))
             if (percent < 0.2f) return@launch
@@ -2596,7 +2591,9 @@ internal class MediaServiceHandlerImpl(
             }
         } else {
             stopBufferedUpdate()
-            _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+            if (player.playbackState == PlayerConstants.STATE_READY) {
+                _simpleMediaState.value = SimpleMediaState.Ready(player.duration)
+            }
         }
     }
 

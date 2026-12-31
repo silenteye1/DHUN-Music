@@ -56,21 +56,20 @@ class BraveNewPipeDownloaderImpl(
 
     @Throws(IOException::class, ReCaptchaException::class)
     override fun execute(request: Request): Response {
-        val response = client.newCall(buildOkHttpRequest(request)).execute()
+        client.newCall(buildOkHttpRequest(request)).execute().use { response ->
+            if (response.code == 429) {
+                throw ReCaptchaException("reCaptcha Challenge requested", request.url())
+            }
 
-        if (response.code == 429) {
-            response.close()
-            throw ReCaptchaException("reCaptcha Challenge requested", request.url())
+            val body = response.body?.string()
+            return Response(
+                response.code,
+                response.message,
+                response.headers.toMultimap(),
+                body,
+                response.request.url.toString(),
+            )
         }
-
-        val body = response.body?.string()
-        return Response(
-            response.code,
-            response.message,
-            response.headers.toMultimap(),
-            body,
-            response.request.url.toString(),
-        )
     }
 
     private fun buildOkHttpRequest(request: Request): okhttp3.Request {

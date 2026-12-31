@@ -108,10 +108,14 @@ class SimpMusicApplication :
             .apply()
 
         @SuppressLint("DiscouragedPrivateApi")
-        val field: Field = CursorWindow::class.java.getDeclaredField("sCursorWindowSize")
-        field.isAccessible = true
-        val expectSize = 100 * 1024 * 1024
-        field.set(null, expectSize)
+        runCatching {
+            val field: Field = CursorWindow::class.java.getDeclaredField("sCursorWindowSize")
+            field.isAccessible = true
+            val expectSize = 100 * 1024 * 1024
+            field.set(null, expectSize)
+        }.onFailure {
+            Logger.w("SimpMusicApp", "Failed to expand CursorWindow size: ${it.message}")
+        }
 
         AppContext.apply {
             set(applicationContext)

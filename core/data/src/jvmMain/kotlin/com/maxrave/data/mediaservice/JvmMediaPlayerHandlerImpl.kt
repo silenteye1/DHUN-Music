@@ -330,7 +330,7 @@ class JvmMediaPlayerHandlerImpl(
         }
 
         backgroundScope.launch {
-            combine(
+            combine<Any, Array<Any>>(
                 dataStoreManager.chorusEnabled,
                 dataStoreManager.flangerEnabled,
                 dataStoreManager.distortionEnabled,

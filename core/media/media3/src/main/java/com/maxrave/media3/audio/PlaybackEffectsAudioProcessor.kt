@@ -128,7 +128,7 @@ internal class PlaybackEffectsAudioProcessor(
         val flangerInc = 2.0 * PI * 0.35 / sampleRateHz // 0.35 Hz LFO
         val twoPi = 2.0 * PI
 
-        while (inputBuffer.hasRemaining()) {
+        while (inputBuffer.remaining() >= 4) {
             var left = inputBuffer.short / 32768f
             var right = inputBuffer.short / 32768f
 
@@ -225,6 +225,11 @@ internal class PlaybackEffectsAudioProcessor(
 
             outputBuffer.putShort((left.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
             outputBuffer.putShort((right.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+        }
+
+        // Safely consume any leftover bytes (fewer than 4 bytes)
+        while (inputBuffer.hasRemaining()) {
+            outputBuffer.put(inputBuffer.get())
         }
 
         outputBuffer.flip()

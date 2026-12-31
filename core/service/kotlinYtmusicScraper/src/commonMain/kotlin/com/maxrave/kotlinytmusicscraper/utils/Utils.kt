@@ -15,10 +15,11 @@ fun parseCookieString(cookie: String): Map<String, String> =
     cookie
         .split("; ")
         .filter { it.isNotEmpty() }
-        .associate {
-            val (key, value) = it.split("=")
-            key to value
+        .mapNotNull { entry ->
+            val parts = entry.split("=", limit = 2)
+            if (parts.size == 2) parts[0] to parts[1] else null
         }
+        .toMap()
 
 fun String.parseTime(): Int? {
     try {
@@ -73,14 +74,14 @@ fun generateNetscapeCookies(
 }
 
 fun String.decodeTidalManifest(): AudioData? {
-    val decodedBytes = Base64.decode(this)
-    val jsonString = decodedBytes.decodeToString()
     val json =
         Json {
             explicitNulls = false
             ignoreUnknownKeys = true
         }
     return try {
+        val decodedBytes = Base64.decode(this)
+        val jsonString = decodedBytes.decodeToString()
         json.decodeFromString<AudioData?>(jsonString)
     } catch (e: Exception) {
         Logger.e("Utils", "Failed to decode Tidal manifest: ${e.message}")

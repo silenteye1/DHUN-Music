@@ -51,9 +51,10 @@ class AppUpdateManager(private val context: Context) {
             _updateState.value = UpdateState.Checking
         }
         withContext(Dispatchers.IO) {
+            var connection: HttpURLConnection? = null
             try {
                 val apiUrl = "https://api.github.com/repos/$repoOwner/$repoName/releases/latest"
-                val connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/vnd.github.v3+json")
                     connectTimeout = 8000
@@ -82,29 +83,20 @@ class AppUpdateManager(private val context: Context) {
                     if (isNewerVersion(currentVersion, tagName) && downloadUrl.isNotEmpty()) {
                         val existingApk = getDownloadedApk(tagName)
                         if (existingApk != null) {
-                            // Agar naya version pehle se pura downloaded pada hai to direct install dikhao
                             _updateState.value = UpdateState.ReadyToInstall(existingApk)
                         } else {
                             _updateState.value = UpdateState.UpdateAvailable(
                                 versionName = tagName,
                                 downloadUrl = downloadUrl,
-                                changelog = changelog
+                                changelog = changelog,
                             )
                         }
                     } else {
                         cleanOldApks()
-                        if (isManual) {
-                            _updateState.value = UpdateState.AlreadyLatest(currentVersion)
-                        } else {
-                            _updateState.value = UpdateState.Idle
-                        }
+                        _updateState.value = if (isManual) UpdateState.AlreadyLatest(currentVersion) else UpdateState.Idle
                     }
                 } else {
-                    if (isManual) {
-                        _updateState.value = UpdateState.AlreadyLatest(currentVersion)
-                    } else {
-                        _updateState.value = UpdateState.Idle
-                    }
+                    _updateState.value = if (isManual) UpdateState.AlreadyLatest(currentVersion) else UpdateState.Idle
                 }
             } catch (e: Exception) {
                 if (isManual) {
@@ -112,19 +104,22 @@ class AppUpdateManager(private val context: Context) {
                 } else {
                     _updateState.value = UpdateState.Idle
                 }
+            } finally {
+                connection?.disconnect()
             }
         }
     }
 
     suspend fun downloadAndInstallApk(downloadUrl: String, versionName: String = "") {
         withContext(Dispatchers.IO) {
+            var connection: HttpURLConnection? = null
             try {
                 val updateDir = getUpdateDir()
                 val fileName = if (versionName.isNotEmpty()) "dhun_${versionName}.apk" else "dhun_update.apk"
                 val apkFile = File(updateDir, fileName)
                 val tempFile = File(updateDir, "${fileName}.temp")
 
-                val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
                     readTimeout = 15000
@@ -133,7 +128,6 @@ class AppUpdateManager(private val context: Context) {
 
                 val totalBytes = connection.contentLengthLong
 
-                // Agar file already download ho chuki hai aur complete size ki hai, direct install karein
                 if (apkFile.exists() && (totalBytes <= 0 || apkFile.length() == totalBytes)) {
                     _updateState.value = UpdateState.ReadyToInstall(apkFile)
                     installApk(apkFile)
@@ -160,7 +154,6 @@ class AppUpdateManager(private val context: Context) {
                     }
                 }
 
-                // Temporary file ko complete APK me tabhi badlein jab poora download ho chuka ho
                 if (apkFile.exists()) apkFile.delete()
                 if (tempFile.renameTo(apkFile)) {
                     _updateState.value = UpdateState.ReadyToInstall(apkFile)
@@ -170,6 +163,8 @@ class AppUpdateManager(private val context: Context) {
                 }
             } catch (e: Exception) {
                 _updateState.value = UpdateState.Error("Download failed: ${e.localizedMessage}")
+            } finally {
+                connection?.disconnect()
             }
         }
     }
